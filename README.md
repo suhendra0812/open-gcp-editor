@@ -50,8 +50,9 @@ Hasilnya `dist/open-gcp-editor.zip`. Di Linux/macOS: `scripts/build-plugin.sh`.
 2. **Administration → Plugins → Load Plugin (.zip)**, pilih `open-gcp-editor.zip`.
 3. Menu **Open GCP Editor** muncul di sidebar.
 
-Untuk memperbarui plugin, hapus versi lama dulu atau gunakan mode upgrade,
-lalu restart WebODM.
+Setelah memasang atau memperbarui plugin (hapus versi lama dulu, atau gunakan
+mode upgrade), **restart WebODM**. Di WebODM installer: tutup lalu buka lagi
+aplikasinya. Di Docker: `./webodm.sh restart`.
 
 ## Menjalankan lokal tanpa WebODM
 
@@ -77,9 +78,16 @@ Buka http://localhost:8000.
      lintang/bujur ditampilkan beserta tautan peta. Ada peringatan kalau X/Y
      tampak tertukar atau proyeksinya salah.
    Atau buat GCP langsung di **peta** (lihat di bawah).
-3. **Pilih foto** drone dari komputer, atau (di dalam WebODM) **Ambil dari
-   WebODM**: pilih project dan task, dan foto yang sudah diunggah ke task itu
-   langsung dipakai tanpa unggah ulang. Posisi GPS dibaca dari EXIF.
+3. Tambahkan foto drone. Posisi GPS dibaca dari EXIF.
+   - **Tambah foto**: pilih satu atau beberapa file.
+   - **Tambah folder**: semua foto JPG/TIFF/PNG di folder itu, termasuk
+     subfolder; file lain dilewati.
+   - Keduanya bisa diulang untuk folder lain, dan foto baru selalu ditambahkan
+     ke daftar. `gcp_list.txt` mengenali foto hanya dari nama file, jadi foto
+     yang namanya sudah ada di daftar dilewati (namanya disebut di status).
+     **Kosongkan** menghapus daftar foto tanpa menghapus tanda.
+   - Di dalam WebODM: **Ambil dari WebODM** memakai foto yang sudah diunggah
+     ke sebuah task, tanpa unggah ulang (lihat di bawah).
 4. Pilih GCP di daftar atau di peta: foto diurutkan dari yang terdekat (dalam radius).
 5. Klik foto, zoom ke titik GCP, lalu klik untuk menandai. Tandai tiap GCP pada
    minimal 3 foto.
@@ -103,6 +111,10 @@ yang login, dan hanya task berisi foto yang ditampilkan.
 - Task hasil impor (tanpa foto asli di server) tidak bisa dipakai, dan editor
   menampilkan pesannya.
 - Memuat task mengganti daftar foto yang sedang terbuka.
+- **Restart WebODM setelah memasang atau memperbarui plugin.** WebODM memuat
+  kode Python plugin sekali per proses, sedangkan file web dibaca langsung dari
+  disk. Tanpa restart, editor versi baru tampil tetapi endpoint daftar foto
+  belum ada, dan editor menampilkan pesan "Endpoint plugin … belum aktif".
 
 ### Peta
 

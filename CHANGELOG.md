@@ -5,6 +5,20 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Ditambahkan
+- **Tambah folder** (semua foto di folder dan subfolder) dan **Tambah foto**
+  (file satu per satu). Keduanya bisa diulang dari beberapa folder dan selalu
+  menambah ke daftar; nama ganda dan file non-foto dilewati dengan keterangan.
+  Ada tombol **Kosongkan**, dan folder asal tampil saat kursor di atas thumbnail.
+
+### Diperbaiki
+- Ambil dari WebODM: 404 dari endpoint plugin sekarang dijelaskan. Kalau
+  endpoint belum aktif (kode plugin lama masih dimuat), editor menyarankan
+  restart WebODM. Task yang tidak ditemukan dan akses ditolak juga diberi
+  pesan sendiri.
+- Plugin menandai dirinya butuh restart (`requires_restart`), sehingga WebODM
+  menampilkan pesan restart setelah instalasi.
+
 ## [0.3.0] - 2026-12-15
 
 ### Ditambahkan

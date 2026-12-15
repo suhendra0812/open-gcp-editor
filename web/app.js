@@ -257,25 +257,62 @@ async function readInfo(file) {
   }
 }
 
-async function loadImages(files) {
+const IMAGE_FILE = /\.(jpe?g|tiff?|png)$/i;
+
+/** Folder of a file picked with "Tambah folder" (empty for single files). */
+const folderOf = (file) => (file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
+
+/**
+ * Add local images to the current list (several picks, from any folders).
+ * gcp_list.txt identifies images by file name only, so a name that is already
+ * in the list is skipped instead of silently replacing another photo.
+ */
+async function addImages(files) {
+  const images = files.filter((f) => IMAGE_FILE.test(f.name));
+  const others = files.length - images.length;
+  if (!images.length) {
+    throw new Error(`Tidak ada foto (JPG/TIFF/PNG) di pilihan ini${others ? ` (${others} file lain dilewati)` : ''}.`);
+  }
+
+  const fresh = [];
+  const duplicates = [];
+  for (const f of images) {
+    if (state.images.has(f.name) || fresh.some((x) => x.name === f.name)) duplicates.push(f.name);
+    else fresh.push(f);
+  }
+
   let withGps = 0;
   let done = 0;
-  for (const file of files) {
+  await mapLimit(fresh, 4, async (file) => {
     let info = { gps: null };
     try { info = await readInfo(file); } catch (e) { console.warn(file.name, e); }
-    const prev = state.images.get(file.name);
-    if (prev?.url) URL.revokeObjectURL(prev.url);
     state.images.set(file.name, {
-      file, url: null,
+      file, url: null, folder: folderOf(file),
       lon: info.gps?.lon, lat: info.gps?.lat,
       width: info.width, height: info.height,
     });
     if (info.gps) withGps++;
-    if (++done % 25 === 0) setStatus(`Membaca EXIF ${done}/${files.length}…`);
+    if (++done % 25 === 0) setStatus(`Membaca EXIF ${done}/${fresh.length}…`);
+  });
+
+  const folders = new Set(fresh.map(folderOf).filter(Boolean));
+  const parts = [`${fresh.length} foto ditambahkan${folders.size ? ` dari ${folders.size} folder` : ''} (${withGps} ber-GPS)`];
+  parts.push(`total ${state.images.size} foto`);
+  if (duplicates.length) {
+    const shown = duplicates.slice(0, 3).join(', ') + (duplicates.length > 3 ? ', …' : '');
+    parts.push(`${duplicates.length} dilewati karena namanya sudah ada (${shown})`);
   }
-  setStatus(`${files.length} foto dimuat, ${withGps} punya posisi GPS.`);
+  if (others) parts.push(`${others} file bukan foto dilewati`);
+  setStatus(parts.join(' · ') + '.', duplicates.length > 0 && fresh.length === 0);
   renderAll();
   map.fit();
+}
+
+function clearAllImages() {
+  const n = state.images.size;
+  clearImages();
+  renderAll();
+  setStatus(`${n} foto dihapus dari daftar. Tanda yang sudah dibuat tetap tersimpan.`);
 }
 
 /** Full-resolution URL: a server URL for WebODM images, an object URL for local files. */
@@ -290,6 +327,7 @@ function clearImages() {
   for (const img of state.images.values()) if (img.file && img.url) URL.revokeObjectURL(img.url);
   state.images.clear();
   state.activeImage = null;
+  viewer.clear();
 }
 
 // ---------- WebODM: use the images of a project's task ----------
@@ -298,10 +336,40 @@ const WEBODM_PLUGIN_API = '/api/plugins/open-gcp-editor';
 const TASK_STATUS = { 10: 'antre', 20: 'diproses', 30: 'gagal', 40: 'selesai', 50: 'dibatalkan' };
 const webodm = { tasks: [] };
 
+class HttpError extends Error {
+  constructor(res, url, detail) {
+    super(`WebODM menjawab ${res.status} untuk ${url}${detail ? `: ${detail}` : ''}`);
+    this.status = res.status;
+    this.isJson = (res.headers.get('Content-Type') ?? '').includes('json');
+    this.detail = detail;
+  }
+}
+
 async function getJson(url) {
   const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`WebODM menjawab ${res.status} untuk ${url}`);
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.clone().json()).detail ?? ''; } catch { /* HTML error page */ }
+    throw new HttpError(res, url, detail);
+  }
   return res.json();
+}
+
+/** List a task's images through this plugin's API, with a clear message when it is not active. */
+async function getTaskImages(tid) {
+  try {
+    return await getJson(`${WEBODM_PLUGIN_API}/task/${encodeURIComponent(tid)}/images`);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404 && !e.isJson) {
+      // Django's own 404 page: the router has no such endpoint, i.e. WebODM
+      // still runs an older copy of the plugin's Python code.
+      throw new Error('Endpoint plugin untuk daftar foto belum aktif di server. Restart WebODM setelah memasang '
+        + 'atau memperbarui plugin ini (WebODM installer: tutup lalu buka lagi aplikasinya; Docker: ./webodm.sh restart).');
+    }
+    if (e instanceof HttpError && e.status === 404) throw new Error('Task tidak ditemukan di WebODM.');
+    if (e instanceof HttpError && e.status === 403) throw new Error('Anda tidak punya akses ke project task ini.');
+    throw e;
+  }
 }
 
 /** Show the WebODM button only when the editor runs inside WebODM. */
@@ -366,7 +434,7 @@ async function loadWebodmTask() {
   $('webodm-dialog').close();
   setStatus(`Mengambil daftar foto task "${label}"…`);
 
-  const { images } = await getJson(`${WEBODM_PLUGIN_API}/task/${encodeURIComponent(tid)}/images`);
+  const { images } = await getTaskImages(tid);
   if (!images.length) {
     throw new Error(`Foto asli task "${label}" tidak ada di server WebODM (misalnya task hasil impor).`);
   }
@@ -497,6 +565,8 @@ function renderThumbs() {
     label.children[0].textContent = name;
     label.children[1].textContent = distance_m === null ? '' : `${distance_m.toFixed(0)} m`;
     div.append(img, label);
+    const folder = state.images.get(name).folder;
+    div.title = folder ? `${folder}/${name}` : name;
     div.onclick = guard(() => openImage(name));
     return div;
   }));
@@ -509,6 +579,7 @@ function renderAll() {
   map.draw();
   updateViewerBar();
   $('export').disabled = !state.observations.length;
+  $('images-clear').disabled = !state.images.size;
   $('remove-mark').disabled = !findObs(state.activeGcp, state.activeImage);
 }
 
@@ -822,6 +893,7 @@ const viewer = (() => {
 
   return {
     draw,
+    clear() { img = null; draw(); },
     async show(url) {
       const el = new Image();
       el.src = url;
@@ -851,7 +923,9 @@ const onFile = (id, fn) => $(id).addEventListener('change', guard(async (e) => {
 }));
 onFile('gcp-file', ([f]) => loadGcpFile(f));
 onFile('gcplist-file', ([f]) => loadGcpList(f));
-onFile('image-files', loadImages);
+onFile('image-files', addImages);
+onFile('image-folder', addImages);
+$('images-clear').addEventListener('click', guard(clearAllImages));
 $('projection').addEventListener('change', guard(changeProjection));
 $('radius').addEventListener('change', guard(renderAll));
 $('export').addEventListener('click', guard(exportList));

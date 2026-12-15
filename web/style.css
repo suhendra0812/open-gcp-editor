@@ -28,6 +28,11 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: v
   background: var(--panel); color: var(--text); cursor: pointer; font: inherit;
 }
 .btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn-group { display: inline-flex; }
+.btn-group > .btn { border-radius: 0; }
+.btn-group > .btn + .btn { margin-left: -1px; }
+.btn-group > .btn:first-child { border-radius: 4px 0 0 4px; }
+.btn-group > .btn:last-child { border-radius: 0 4px 4px 0; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .field { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }

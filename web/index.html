@@ -28,9 +28,15 @@
         <option value="EPSG:23834">DGN95 / TM-3 48.2</option>
       </datalist>
     </label>
-    <label class="btn">Pilih foto
-      <input type="file" id="image-files" accept="image/jpeg,image/tiff" multiple hidden>
-    </label>
+    <span class="btn-group" role="group" aria-label="Foto">
+      <label class="btn" title="Pilih satu atau beberapa foto; bisa diulang dari folder lain">Tambah foto
+        <input type="file" id="image-files" accept=".jpg,.jpeg,.tif,.tiff,.png,image/jpeg,image/tiff,image/png" multiple hidden>
+      </label>
+      <label class="btn" title="Tambahkan semua foto di satu folder (termasuk subfolder); bisa diulang untuk folder lain">Tambah folder
+        <input type="file" id="image-folder" webkitdirectory multiple hidden>
+      </label>
+      <button type="button" id="images-clear" class="btn" title="Kosongkan daftar foto" disabled>Kosongkan</button>
+    </span>
     <button type="button" id="webodm-open" class="btn" hidden>Ambil dari WebODM</button>
     <label class="field">Radius (m)
       <input id="radius" type="number" value="200" min="10" step="10">
