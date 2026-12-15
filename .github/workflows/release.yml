@@ -1,0 +1,45 @@
+name: Release
+
+# Push a tag like v0.2.0 (after scripts/bump-version.ps1) to publish a GitHub
+# release with the WebODM plugin zip attached.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches project version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo_version=$(grep -m1 -A3 '^\[workspace.package\]' Cargo.toml | sed -n 's/^version = "\(.*\)"/\1/p')
+          manifest_version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' plugin/open-gcp-editor/manifest.json)
+          echo "tag=$tag cargo=$cargo_version manifest=$manifest_version"
+          test "$tag" = "$cargo_version" && test "$tag" = "$manifest_version"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli (same version as crates/gcp-wasm)
+        run: |
+          version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' crates/gcp-wasm/Cargo.toml)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - run: cargo test -p gcp-core
+      - run: bash scripts/build-plugin.sh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist/open-gcp-editor.zip "dist/open-gcp-editor-${GITHUB_REF_NAME}.zip"
+          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md)
+          gh release create "$GITHUB_REF_NAME" "dist/open-gcp-editor-${GITHUB_REF_NAME}.zip" \
+            --title "$GITHUB_REF_NAME" --notes "${notes:-Release $GITHUB_REF_NAME}"

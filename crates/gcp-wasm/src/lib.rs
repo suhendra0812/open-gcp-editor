@@ -1,0 +1,86 @@
+//! Browser bindings. Values cross the boundary as JSON strings, which keeps the
+//! JS side free of generated classes: `JSON.parse(fn(...))`.
+//! Errors become JS exceptions carrying the message.
+
+use gcp_core::{csv, exif, gcp_list::GcpList, geo, projection::Projection, Gcp, Observation};
+use serde::Serialize;
+use wasm_bindgen::prelude::*;
+
+fn js_err(e: impl std::fmt::Display) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+fn json<T: Serialize>(v: &T) -> Result<String, JsError> {
+    serde_json::to_string(v).map_err(js_err)
+}
+
+/// Parse surveyed GCPs from CSV/TXT. Returns `Gcp[]`.
+#[wasm_bindgen(js_name = parseGcpCsv)]
+pub fn parse_gcp_csv(text: &str) -> Result<String, JsError> {
+    json(&csv::parse_gcps(text).map_err(js_err)?)
+}
+
+/// Split a CSV/TXT file into a table for column picking.
+/// `options_json`: `{delimiter: "comma"|"semicolon"|"tab"|"whitespace"|null, has_header: bool|null}`.
+/// Returns `{delimiter, has_header, columns, rows, line_numbers, guess: {name, x, y, z}}`.
+#[wasm_bindgen(js_name = readCsvTable)]
+pub fn read_csv_table(text: &str, options_json: &str) -> Result<String, JsError> {
+    let options: csv::CsvOptions = serde_json::from_str(options_json).map_err(js_err)?;
+    json(&csv::read_table(text, &options).map_err(js_err)?)
+}
+
+/// Build GCPs from a table (from `readCsvTable`) and a column mapping
+/// `{name, x, y, z}` (column indexes or null). Returns `Gcp[]`.
+#[wasm_bindgen(js_name = gcpsFromTable)]
+pub fn gcps_from_table(table_json: &str, mapping_json: &str) -> Result<String, JsError> {
+    let table: csv::CsvTable = serde_json::from_str(table_json).map_err(js_err)?;
+    let mapping: csv::ColumnMapping = serde_json::from_str(mapping_json).map_err(js_err)?;
+    json(&csv::gcps_from_table(&table, &mapping).map_err(js_err)?)
+}
+
+/// Parse an existing `gcp_list.txt`. Returns `{projection, gcps, observations}`.
+#[wasm_bindgen(js_name = parseGcpList)]
+pub fn parse_gcp_list(text: &str) -> Result<String, JsError> {
+    json(&GcpList::parse(text).map_err(js_err)?)
+}
+
+/// Throws if the projection definition is not supported.
+#[wasm_bindgen(js_name = checkProjection)]
+pub fn check_projection(def: &str) -> Result<(), JsError> {
+    Projection::parse(def).map(|_| ()).map_err(js_err)
+}
+
+/// Convert GCPs (JSON `Gcp[]`) in `projection` to WGS84. Returns `[lon, lat][]`.
+#[wasm_bindgen(js_name = gcpsToWgs84)]
+pub fn gcps_to_wgs84(projection: &str, gcps_json: &str) -> Result<String, JsError> {
+    let p = Projection::parse(projection).map_err(js_err)?;
+    let gcps: Vec<Gcp> = serde_json::from_str(gcps_json).map_err(js_err)?;
+    json(&gcps.iter().map(|g| p.to_wgs84(g.x, g.y)).collect::<Vec<_>>())
+}
+
+/// Read EXIF GPS and size from the first bytes of an image.
+/// Returns `{gps: {lon, lat, alt} | null, width, height}`.
+#[wasm_bindgen(js_name = readImageInfo)]
+pub fn read_image_info(bytes: &[u8]) -> Result<String, JsError> {
+    json(&exif::read_image_info(bytes).map_err(js_err)?)
+}
+
+/// Rank images (JSON `{name, lon, lat}[]`) by distance to a GCP.
+/// Returns `{name, distance_m}[]`, nearest first.
+#[wasm_bindgen(js_name = rankImages)]
+pub fn rank_images(gcp_lon: f64, gcp_lat: f64, images_json: &str, max_distance_m: f64) -> Result<String, JsError> {
+    let images: Vec<geo::ImagePosition> = serde_json::from_str(images_json).map_err(js_err)?;
+    json(&geo::rank_images(gcp_lon, gcp_lat, &images, max_distance_m))
+}
+
+/// Build `gcp_list.txt` text from the projection, GCPs and observations (JSON).
+#[wasm_bindgen(js_name = exportGcpList)]
+pub fn export_gcp_list(projection: &str, gcps_json: &str, observations_json: &str) -> Result<String, JsError> {
+    Projection::parse(projection).map_err(js_err)?;
+    let list = GcpList {
+        projection: projection.to_string(),
+        gcps: serde_json::from_str::<Vec<Gcp>>(gcps_json).map_err(js_err)?,
+        observations: serde_json::from_str::<Vec<Observation>>(observations_json).map_err(js_err)?,
+    };
+    list.to_text().map_err(js_err)
+}

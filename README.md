@@ -1,0 +1,131 @@
+# Open GCP Editor
+
+Editor open source untuk menandai *Ground Control Points* (GCP) pada foto drone
+dan mengekspor `gcp_list.txt` untuk [WebODM](https://webodm.org) / ODM.
+Inti aplikasi ditulis dalam Rust dan berjalan di browser sebagai WebAssembly.
+Aplikasi ini dipasang sebagai plugin WebODM lewat file zip.
+
+> Proyek ini ditulis dari nol dan **tidak** memakai kode GCPEditorPro
+> (yang berlisensi Fair Source, bukan open source). Jangan menyalin kode atau
+> aset dari proyek itu ke sini.
+
+## Struktur
+
+```
+crates/gcp-core/   Logika inti (Rust murni, bisa dites): format gcp_list.txt,
+                   import CSV, proyeksi UTM / TM-3, GPS dari EXIF, urutan foto
+crates/gcp-wasm/   Binding WebAssembly untuk browser (JSON masuk/keluar)
+web/               UI (HTML/CSS/JS biasa, tanpa bundler)
+plugin/open-gcp-editor/   Pembungkus plugin WebODM (manifest, plugin.py, template)
+scripts/           Skrip build zip plugin
+```
+
+## Persiapan
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+```
+
+Versi `wasm-bindgen-cli` harus sama persis dengan `wasm-bindgen` di
+`crates/gcp-wasm/Cargo.toml`.
+
+## Test
+
+```powershell
+cargo test -p gcp-core
+```
+
+## Build plugin WebODM
+
+```powershell
+pwsh scripts/build-plugin.ps1
+```
+
+Hasilnya `dist/open-gcp-editor.zip`. Di Linux/macOS: `scripts/build-plugin.sh`.
+
+### Pasang di WebODM
+
+1. Masuk WebODM sebagai admin.
+2. **Administration → Plugins → Load Plugin (.zip)**, pilih `open-gcp-editor.zip`.
+3. Menu **Open GCP Editor** muncul di sidebar.
+
+Untuk memperbarui plugin, hapus versi lama dulu atau gunakan mode upgrade,
+lalu restart WebODM.
+
+## Menjalankan lokal tanpa WebODM
+
+```powershell
+pwsh scripts/build-plugin.ps1 -Dev
+py -m http.server 8000 -d web
+```
+
+Buka http://localhost:8000.
+
+## Alur pakai
+
+1. Isi **Proyeksi** sesuai sistem koordinat hasil survei GCP, mis. `EPSG:32748`
+   (UTM 48S) atau `EPSG:23834` (DGN95 TM-3 48.2).
+2. **Muat koordinat GCP**: pilih file CSV/TXT, lalu di dialog import:
+   - pemisah (koma, titik koma, tab, spasi) dan header dideteksi otomatis,
+     tapi bisa diubah;
+   - pilih kolom untuk **Nama**, **X** (easting/bujur), **Y** (northing/lintang)
+     dan **Z** (tinggi). Tebakan awal diambil dari nama header (Inggris atau
+     Indonesia) atau dari isi kolom. Nama boleh otomatis (`GCP1`, `GCP2`, …)
+     dan Z boleh kosong (diisi 0);
+   - pratinjau tabel menandai kolom yang dipilih, dan contoh hasil konversi ke
+     lintang/bujur ditampilkan beserta tautan peta. Ada peringatan kalau X/Y
+     tampak tertukar atau proyeksinya salah.
+3. **Pilih foto** drone. Posisi GPS dibaca dari EXIF.
+4. Pilih GCP: foto diurutkan dari yang terdekat (dalam radius).
+5. Klik foto, zoom ke titik GCP, lalu klik untuk menandai. Tandai tiap GCP pada
+   minimal 3 foto.
+6. **Ekspor gcp_list.txt**, lalu unggah bersama foto saat membuat task di WebODM.
+
+Pekerjaan disimpan otomatis di browser (localStorage), tetapi foto harus
+dipilih ulang setelah halaman dibuka lagi.
+
+## Proyeksi yang didukung
+
+- Geografis WGS84: `EPSG:4326`, `WGS84`, `+proj=longlat`
+- UTM WGS84: `EPSG:326zz` / `EPSG:327zz`, `WGS84 UTM 48S`, `+proj=utm +zone=48 +south`
+- DGN95 / Indonesia TM-3: `EPSG:23830` – `EPSG:23845`
+- `+proj=tmerc ...` apa pun (datum WGS84)
+
+Sistem lain memerlukan pustaka proyeksi lengkap (mis. crate `proj4rs`).
+
+## Versi dan rilis
+
+Versi mengikuti [Semantic Versioning](https://semver.org/lang/id/) dan dicatat
+di [CHANGELOG.md](CHANGELOG.md). Nomor versi ada di `Cargo.toml` dan
+`plugin/open-gcp-editor/manifest.json`, dan keduanya diubah bersamaan oleh skrip:
+
+```powershell
+pwsh scripts/bump-version.ps1 0.2.0
+```
+
+Lalu pindahkan catatan `[Unreleased]` di CHANGELOG ke versi baru, commit, dan
+push tag-nya:
+
+```powershell
+git commit -am "chore: release v0.2.0"
+git tag v0.2.0
+git push --follow-tags
+```
+
+GitHub Actions menjalankan test di setiap push ke `main` (`ci.yml`). Setiap tag
+`v*` memicu `release.yml`, yang mengecek tag sama dengan versi proyek, membuat
+zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
+
+## Rencana berikutnya
+
+- Peta (Leaflet/MapLibre) untuk melihat dan membuat GCP dengan klik
+- Mengambil foto langsung dari project WebODM (endpoint `api_mount_points`)
+- Membaca GeoTIFF dan menangani orientasi EXIF selain 1
+- Deteksi target GCP otomatis (classifier dilatih sendiri)
+- Build desktop dengan Tauri dari folder `web/` yang sama
+
+## Lisensi
+
+AGPL-3.0-or-later (sama dengan WebODM). Tambahkan teks lisensi lengkap ke
+`LICENSE` sebelum rilis.

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open GCP Editor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <strong class="brand">Open GCP Editor</strong>
+
+    <label class="btn">Muat koordinat GCP
+      <input type="file" id="gcp-file" accept=".csv,.txt" hidden>
+    </label>
+    <label class="btn">Buka gcp_list.txt
+      <input type="file" id="gcplist-file" accept=".txt" hidden>
+    </label>
+    <label class="field">Proyeksi
+      <input id="projection" list="projection-presets" placeholder="mis. EPSG:32748" spellcheck="false">
+      <datalist id="projection-presets">
+        <option value="EPSG:4326">WGS84 lon/lat</option>
+        <option value="EPSG:32748">WGS84 / UTM 48S</option>
+        <option value="EPSG:32749">WGS84 / UTM 49S</option>
+        <option value="EPSG:32750">WGS84 / UTM 50S</option>
+        <option value="EPSG:23834">DGN95 / TM-3 48.2</option>
+      </datalist>
+    </label>
+    <label class="btn">Pilih foto
+      <input type="file" id="image-files" accept="image/jpeg,image/tiff" multiple hidden>
+    </label>
+    <label class="field">Radius (m)
+      <input id="radius" type="number" value="200" min="10" step="10">
+    </label>
+    <span class="spacer"></span>
+    <button id="export" class="btn primary" disabled>Ekspor gcp_list.txt</button>
+  </header>
+
+  <p id="status" class="status" role="status">Mulai dengan memuat koordinat GCP (CSV/TXT) dan foto drone.</p>
+
+  <main class="layout">
+    <aside class="panel">
+      <h2>Titik GCP</h2>
+      <ul id="gcp-list" class="gcp-list"></ul>
+    </aside>
+
+    <section class="panel">
+      <h2 id="images-title">Foto terdekat</h2>
+      <div id="thumbs" class="thumbs"></div>
+    </section>
+
+    <section class="panel viewer-panel">
+      <div class="viewer-bar">
+        <span id="viewer-title">Pilih foto untuk menandai GCP</span>
+        <span class="spacer"></span>
+        <button id="remove-mark" class="btn" disabled>Hapus tanda</button>
+      </div>
+      <canvas id="viewer"></canvas>
+      <p class="hint">Scroll: zoom · Seret: geser · Klik: tandai posisi GCP</p>
+    </section>
+  </main>
+
+  <dialog id="csv-dialog" class="csv-dialog">
+    <form method="dialog" id="csv-form">
+      <h3 id="csv-title">Import koordinat GCP</h3>
+
+      <div class="csv-options">
+        <label class="field">Pemisah
+          <select id="csv-delimiter">
+            <option value="">Otomatis</option>
+            <option value="comma">Koma ( , )</option>
+            <option value="semicolon">Titik koma ( ; )</option>
+            <option value="tab">Tab</option>
+            <option value="whitespace">Spasi</option>
+          </select>
+        </label>
+        <label class="field check"><input type="checkbox" id="csv-header"> Baris pertama adalah header</label>
+        <label class="field">Proyeksi
+          <input id="csv-projection" list="projection-presets" placeholder="mis. EPSG:32748" spellcheck="false">
+        </label>
+      </div>
+
+      <div class="csv-mapping">
+        <label class="field">Nama titik <select id="map-name" data-role="name"></select></label>
+        <label class="field">X (Easting / Bujur) <select id="map-x" data-role="x"></select></label>
+        <label class="field">Y (Northing / Lintang) <select id="map-y" data-role="y"></select></label>
+        <label class="field">Z (Tinggi) <select id="map-z" data-role="z"></select></label>
+      </div>
+
+      <div class="csv-preview-wrap">
+        <table id="csv-preview" class="csv-preview"></table>
+      </div>
+      <p id="csv-more" class="hint"></p>
+
+      <p id="csv-result" class="csv-result"></p>
+
+      <div class="csv-actions">
+        <button type="button" id="csv-cancel" class="btn">Batal</button>
+        <button type="submit" id="csv-import" class="btn primary">Import</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

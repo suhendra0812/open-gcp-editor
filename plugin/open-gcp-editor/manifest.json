@@ -1,0 +1,13 @@
+{
+	"name": "Open GCP Editor",
+	"webodmMinVersion": "0.5.0",
+	"description": "Open source editor to mark ground control points on drone images and export gcp_list.txt.",
+	"version": "0.1.0",
+	"author": "Open GCP Editor contributors",
+	"email": "",
+	"repository": "",
+	"tags": ["gcp", "ground", "control", "points"],
+	"homepage": "",
+	"experimental": true,
+	"deprecated": false
+}
