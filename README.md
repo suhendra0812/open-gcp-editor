@@ -127,5 +127,5 @@ zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
 
 ## Lisensi
 
-AGPL-3.0-or-later (sama dengan WebODM). Tambahkan teks lisensi lengkap ke
-`LICENSE` sebelum rilis.
+[GNU Affero General Public License v3.0 atau versi lebih baru](LICENSE)
+(`AGPL-3.0-or-later`), sama dengan WebODM.
