@@ -7,6 +7,11 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Ditambahkan
 - File `LICENSE` berisi teks lengkap GNU AGPL v3.0.
+- Tab Peta (Leaflet): GCP berwarna sesuai progres penandaan, posisi GPS foto,
+  lingkaran radius, pilih GCP dan buka foto dari peta, basemap OpenStreetMap
+  dan citra satelit Esri.
+- Buat GCP dengan klik di peta, serta edit (nama/X/Y/Z) dan hapus GCP. Tanda
+  di foto ikut berganti nama atau ikut terhapus.
 
 ## [0.1.0] - 2026-12-15
 

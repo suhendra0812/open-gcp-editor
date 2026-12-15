@@ -14,6 +14,7 @@ const state = {
   observations: [],  // {gcp, image, px, py}
   activeGcp: null,
   activeImage: null,
+  tab: 'map',        // 'map' | 'photo'
 };
 
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,7 @@ function restore() {
     state.observations = saved.observations ?? [];
     $('projection').value = saved.projection ?? '';
     setGcps(saved.gcps ?? [], saved.projection ?? '');
+    map.fit();
     if (state.gcps.length) setStatus(`Sesi sebelumnya dipulihkan: ${state.gcps.length} GCP, ${state.observations.length} tanda. Pilih ulang foto untuk melanjutkan.`);
   } catch (e) {
     console.warn('Cannot restore session', e);
@@ -199,6 +201,7 @@ function importCsv() {
   state.observations = state.observations.filter((o) => names.has(o.gcp));
   const dropped = before - state.observations.length;
   setGcps(csv.gcps, projection);
+  map.fit();
   setStatus(`${csv.gcps.length} GCP diimpor (${projection}).` +
     (dropped ? ` ${dropped} tanda untuk GCP yang tidak ada lagi dihapus.` : ''));
 }
@@ -232,6 +235,7 @@ async function loadGcpList(file) {
   $('projection').value = list.projection;
   state.observations = list.observations;
   setGcps(list.gcps, list.projection);
+  map.fit();
   setStatus(`gcp_list.txt dibuka: ${list.gcps.length} GCP, ${list.observations.length} tanda.`);
 }
 
@@ -271,6 +275,7 @@ async function loadImages(files) {
   }
   setStatus(`${files.length} foto dimuat, ${withGps} punya posisi GPS.`);
   renderAll();
+  map.fit();
 }
 
 function imageUrl(img) {
@@ -337,7 +342,8 @@ function renderGcps() {
     li.firstChild.textContent = g.name;
     li.title = `${g.x}, ${g.y}, ${g.z}`;
     li.classList.toggle('active', g.name === state.activeGcp);
-    li.onclick = () => { state.activeGcp = g.name; renderAll(); };
+    li.onclick = () => { state.activeGcp = g.name; renderAll(); map.panToActive(); };
+    li.ondblclick = () => openGcpDialog(g, false);
     return li;
   }));
   if (!state.gcps.length) ul.innerHTML = '<li class="empty">Belum ada GCP</li>';
@@ -375,9 +381,229 @@ function renderAll() {
   renderGcps();
   renderThumbs();
   viewer.draw();
+  map.draw();
+  updateViewerBar();
   $('export').disabled = !state.observations.length;
   $('remove-mark').disabled = !findObs(state.activeGcp, state.activeImage);
 }
+
+// ---------- tabs: map / photo ----------
+
+function showTab(tab) {
+  state.tab = tab;
+  const isMap = tab === 'map';
+  $('map').hidden = !isMap;
+  $('viewer').hidden = isMap;
+  for (const [id, active] of [['tab-map', isMap], ['tab-photo', !isMap]]) {
+    $(id).classList.toggle('active', active);
+    $(id).setAttribute('aria-selected', String(active));
+  }
+  $('add-gcp').hidden = !isMap;
+  $('remove-mark').hidden = isMap;
+  if (isMap) map.invalidate();
+  else map.setAdding(false);
+  updateViewerBar();
+}
+
+function updateViewerBar() {
+  if (state.tab === 'map') {
+    const withGps = [...state.images.values()].filter((i) => i.lon !== undefined).length;
+    $('viewer-title').textContent = map.adding
+      ? 'Klik lokasi di peta untuk menempatkan GCP baru (Esc: batal)'
+      : `${state.gcps.length} GCP · ${withGps} foto ber-GPS`;
+    $('hint').textContent = 'Klik GCP: pilih · Klik GCP terpilih atau klik dua kali di daftar: edit · Klik titik foto: buka foto';
+  } else {
+    $('viewer-title').textContent = state.activeImage
+      ? `${state.activeImage} — klik untuk menandai ${state.activeGcp ?? '(pilih GCP)'}`
+      : 'Pilih foto dari daftar atau dari peta';
+    $('hint').textContent = 'Scroll: zoom · Seret: geser · Klik: tandai posisi GCP · Klik dua kali: pas layar';
+  }
+}
+
+// ---------- create / edit / delete GCPs ----------
+
+let editingGcp = null; // name of the GCP in the dialog, null when creating
+
+function nextGcpName() {
+  let i = state.gcps.length + 1;
+  while (state.gcps.some((g) => g.name === `GCP${i}`)) i++;
+  return `GCP${i}`;
+}
+
+function openGcpDialog(gcp, isNew) {
+  editingGcp = isNew ? null : gcp.name;
+  $('gcp-dialog-title').textContent = isNew ? 'GCP baru' : `Edit ${gcp.name}`;
+  $('gcp-name').value = gcp.name;
+  $('gcp-x').value = gcp.x;
+  $('gcp-y').value = gcp.y;
+  $('gcp-z').value = gcp.z;
+  $('gcp-delete').hidden = isNew;
+  const n = state.observations.filter((o) => o.gcp === gcp.name).length;
+  $('gcp-info').textContent = `Koordinat dalam ${state.projection}.` +
+    (isNew ? ' X/Y diambil dari titik yang diklik; ganti dengan hasil survei bila ada.' : ` Ditandai di ${n} foto.`);
+  $('gcp-error').hidden = true;
+  $('gcp-dialog').showModal();
+  $('gcp-name').select();
+}
+
+function addGcpAt(lat, lon) {
+  if (!state.projection) {
+    throw new Error('Isi kolom Proyeksi dulu: koordinat GCP baru disimpan dalam sistem koordinat itu.');
+  }
+  const [x, y] = call(core.wgs84ToProjection, state.projection, lon, lat);
+  const geographic = Math.abs(x) <= 180 && Math.abs(y) <= 90;
+  const round = (v) => Number(v.toFixed(geographic ? 8 : 3));
+  openGcpDialog({ name: nextGcpName(), x: round(x), y: round(y), z: 0 }, true);
+}
+
+function saveGcp() {
+  const name = $('gcp-name').value.trim().split(/\s+/).join('_');
+  const [x, y, z] = ['gcp-x', 'gcp-y', 'gcp-z'].map((id) => Number($(id).value));
+  if (!name) throw new Error('Nama GCP wajib diisi.');
+  if (![x, y, z].every(Number.isFinite) || $('gcp-x').value === '' || $('gcp-y').value === '') {
+    throw new Error('X, Y dan Z harus berupa angka.');
+  }
+  if (state.gcps.some((g) => g.name === name && g.name !== editingGcp)) {
+    throw new Error(`Nama ${name} sudah dipakai GCP lain.`);
+  }
+  const gcp = { name, x, y, z };
+  let gcps;
+  if (editingGcp === null) {
+    gcps = [...state.gcps, gcp];
+  } else {
+    gcps = state.gcps.map((g) => (g.name === editingGcp ? gcp : g));
+    for (const o of state.observations) if (o.gcp === editingGcp) o.gcp = name;
+  }
+  if (editingGcp === null || state.activeGcp === editingGcp) state.activeGcp = name;
+  const verb = editingGcp === null ? 'ditambahkan' : 'disimpan';
+  setGcps(gcps, state.projection);
+  setStatus(`${name} ${verb}.`);
+}
+
+function deleteGcp() {
+  const name = editingGcp;
+  const n = state.observations.filter((o) => o.gcp === name).length;
+  if (!confirm(`Hapus ${name}${n ? ` beserta ${n} tanda di foto` : ''}?`)) return false;
+  state.observations = state.observations.filter((o) => o.gcp !== name);
+  setGcps(state.gcps.filter((g) => g.name !== name), state.projection);
+  setStatus(`${name} dihapus.`);
+  return true;
+}
+
+$('gcp-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  try {
+    saveGcp();
+    $('gcp-dialog').close();
+  } catch (err) {
+    $('gcp-error').textContent = err.message;
+    $('gcp-error').hidden = false;
+  }
+});
+$('gcp-cancel').addEventListener('click', () => $('gcp-dialog').close());
+$('gcp-delete').addEventListener('click', () => { if (deleteGcp()) $('gcp-dialog').close(); });
+
+// ---------- map: GCPs, image positions, click to add ----------
+
+const map = (() => {
+  const COLOR = { none: '#e8590c', few: '#f2b705', ok: '#1e8e3e', near: '#1769aa', image: '#7b8794' };
+  const m = L.map($('map'), { maxZoom: 22 }).setView([-2.5, 118], 5);
+  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 22, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  });
+  const imagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 22, maxNativeZoom: 19, attribution: 'Citra &copy; Esri',
+  });
+  osm.addTo(m);
+  L.control.layers({ OpenStreetMap: osm, 'Citra satelit (Esri)': imagery }, null, { position: 'topright' }).addTo(m);
+  L.control.scale({ imperial: false }).addTo(m);
+
+  const legend = L.control({ position: 'bottomleft' });
+  legend.onAdd = () => {
+    const div = L.DomUtil.create('div', 'map-legend');
+    div.innerHTML = [
+      [COLOR.none, 'GCP belum ditandai'], [COLOR.few, 'GCP di 1–2 foto'], [COLOR.ok, 'GCP di ≥ 3 foto'],
+      [COLOR.near, 'Foto dalam radius'], [COLOR.image, 'Foto lain'],
+    ].map(([c, t]) => `<i style="background:${c}"></i>${t}`).join('<br>');
+    return div;
+  };
+  legend.addTo(m);
+
+  const imageLayer = L.layerGroup().addTo(m);
+  const gcpLayer = L.layerGroup().addTo(m);
+  let adding = false;
+
+  m.on('click', guard((e) => { if (adding) addGcpAt(e.latlng.lat, e.latlng.lng); }));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && adding) setAdding(false); });
+
+  function setAdding(on) {
+    adding = on;
+    $('map').classList.toggle('adding', on);
+    $('add-gcp').setAttribute('aria-pressed', String(on));
+    updateViewerBar();
+  }
+
+  function draw() {
+    imageLayer.clearLayers();
+    gcpLayer.clearLayers();
+    const near = new Set(rankedImages().filter((r) => r.distance_m !== null).map((r) => r.name));
+    for (const [name, img] of state.images) {
+      if (img.lon === undefined) continue;
+      L.circleMarker([img.lat, img.lon], {
+        radius: 4, weight: 1, color: '#fff', fillOpacity: 0.9,
+        fillColor: near.has(name) ? COLOR.near : COLOR.image,
+      })
+        .bindTooltip(name)
+        .on('click', (e) => { if (adding) return; L.DomEvent.stopPropagation(e); guard(() => openImage(name))(); })
+        .addTo(imageLayer);
+    }
+    state.gcps.forEach((g, i) => {
+      const lonLat = state.gcpLonLat[i];
+      if (!lonLat) return;
+      const latLng = [lonLat[1], lonLat[0]];
+      const n = state.observations.filter((o) => o.gcp === g.name).length;
+      const active = g.name === state.activeGcp;
+      if (active) {
+        L.circle(latLng, {
+          radius: Number($('radius').value) || 200, color: COLOR.near, weight: 1, dashArray: '4 4', fill: false, interactive: false,
+        }).addTo(gcpLayer);
+      }
+      L.circleMarker(latLng, {
+        radius: active ? 9 : 7, weight: active ? 3 : 2, color: active ? '#111' : '#fff', fillOpacity: 1,
+        fillColor: n === 0 ? COLOR.none : n < 3 ? COLOR.few : COLOR.ok,
+      })
+        .bindTooltip(g.name, { permanent: true, direction: 'right', offset: [8, 0], className: 'gcp-label' })
+        .on('click', (e) => {
+          if (adding) return;
+          L.DomEvent.stopPropagation(e);
+          if (active) openGcpDialog(g, false);
+          else { state.activeGcp = g.name; renderAll(); }
+        })
+        .addTo(gcpLayer);
+    });
+  }
+
+  /** Zoom to all GCPs and image positions. */
+  function fit() {
+    const points = [
+      ...state.gcpLonLat.map(([lon, lat]) => [lat, lon]),
+      ...[...state.images.values()].filter((i) => i.lon !== undefined).map((i) => [i.lat, i.lon]),
+    ].filter(([lat, lon]) => Math.abs(lat) <= 90 && Math.abs(lon) <= 180);
+    if (points.length) m.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 18 });
+  }
+
+  function panToActive() {
+    const i = state.gcps.findIndex((g) => g.name === state.activeGcp);
+    const lonLat = state.gcpLonLat[i];
+    if (state.tab === 'map' && lonLat) m.panTo([lonLat[1], lonLat[0]]);
+  }
+
+  return {
+    draw, fit, panToActive, setAdding,
+    get adding() { return adding; },
+    invalidate: () => m.invalidateSize(),
+  };
+})();
 
 // ---------- viewer: zoom / pan / click-to-mark on a canvas ----------
 
@@ -484,7 +710,7 @@ const viewer = (() => {
 
 async function openImage(name) {
   state.activeImage = name;
-  $('viewer-title').textContent = `${name} — klik untuk menandai ${state.activeGcp ?? '(pilih GCP)'}`;
+  showTab('photo');
   renderAll();
   await viewer.show(imageUrl(state.images.get(name)));
 }
@@ -505,6 +731,10 @@ $('projection').addEventListener('change', guard(changeProjection));
 $('radius').addEventListener('change', guard(renderAll));
 $('export').addEventListener('click', guard(exportList));
 $('remove-mark').addEventListener('click', guard(removeMark));
+$('tab-map').addEventListener('click', () => showTab('map'));
+$('tab-photo').addEventListener('click', () => showTab('photo'));
+$('add-gcp').addEventListener('click', () => map.setAdding(!map.adding));
 
 restore();
+showTab('map');
 renderAll();

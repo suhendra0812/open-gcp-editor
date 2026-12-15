@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Open GCP Editor</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
+  <script src="vendor/leaflet/leaflet.js"></script>
 </head>
 <body>
   <header class="toolbar">
@@ -51,13 +53,39 @@
 
     <section class="panel viewer-panel">
       <div class="viewer-bar">
-        <span id="viewer-title">Pilih foto untuk menandai GCP</span>
+        <div class="tabs" role="tablist">
+          <button type="button" id="tab-map" class="tab active" role="tab" aria-selected="true">Peta</button>
+          <button type="button" id="tab-photo" class="tab" role="tab" aria-selected="false">Foto</button>
+        </div>
+        <span id="viewer-title"></span>
         <span class="spacer"></span>
-        <button id="remove-mark" class="btn" disabled>Hapus tanda</button>
+        <button type="button" id="add-gcp" class="btn" aria-pressed="false">+ Tambah GCP</button>
+        <button type="button" id="remove-mark" class="btn" disabled hidden>Hapus tanda</button>
       </div>
-      <canvas id="viewer"></canvas>
-      <p class="hint">Scroll: zoom · Seret: geser · Klik: tandai posisi GCP</p>
+      <div id="map" class="map"></div>
+      <canvas id="viewer" hidden></canvas>
+      <p id="hint" class="hint"></p>
     </section>
+
+    <dialog id="gcp-dialog" class="gcp-dialog">
+      <form method="dialog" id="gcp-form">
+        <h3 id="gcp-dialog-title">GCP</h3>
+        <label class="field">Nama <input id="gcp-name" required spellcheck="false" autocomplete="off"></label>
+        <div class="gcp-coords">
+          <label class="field">X (Easting / Bujur) <input id="gcp-x" type="number" step="any" required></label>
+          <label class="field">Y (Northing / Lintang) <input id="gcp-y" type="number" step="any" required></label>
+          <label class="field">Z (Tinggi) <input id="gcp-z" type="number" step="any" value="0" required></label>
+        </div>
+        <p id="gcp-info" class="hint"></p>
+        <p id="gcp-error" class="csv-result error" hidden></p>
+        <div class="csv-actions">
+          <button type="button" id="gcp-delete" class="btn danger">Hapus GCP</button>
+          <span class="spacer"></span>
+          <button type="button" id="gcp-cancel" class="btn">Batal</button>
+          <button type="submit" class="btn primary">Simpan</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 
   <dialog id="csv-dialog" class="csv-dialog">

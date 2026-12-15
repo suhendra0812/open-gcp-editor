@@ -13,6 +13,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
 
@@ -62,6 +63,37 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: v
 .csv-result.error { background: #fdecea; color: #b3261e; }
 .csv-result .warn { display: block; margin-top: 4px; color: #8a5300; }
 .csv-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.tab { font: inherit; padding: 5px 12px; border: 0; background: var(--panel); color: var(--muted); cursor: pointer; }
+.tab + .tab { border-left: 1px solid var(--line); }
+.tab.active { background: var(--accent); color: #fff; }
+#viewer-title { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.btn[aria-pressed="true"] { background: var(--mark); border-color: var(--mark); color: #fff; }
+.btn.danger { color: #b3261e; }
+.btn.danger:hover { border-color: #b3261e; }
+
+.map { flex: 1; min-height: 0; background: #dde3e8; }
+.map.adding { cursor: crosshair; }
+.map.adding .leaflet-interactive { cursor: crosshair; }
+.gcp-label {
+  background: rgba(255, 255, 255, .9); border: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  padding: 1px 5px; font-weight: 600; font-size: 11px;
+}
+.gcp-label::before { display: none; }
+.map-legend {
+  background: rgba(255, 255, 255, .92); padding: 6px 8px; border-radius: 4px; font-size: 11px; line-height: 1.6;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+}
+.map-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+
+.gcp-dialog { width: min(520px, 94vw); padding: 0; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
+.gcp-dialog::backdrop { background: rgba(15, 23, 32, .45); }
+.gcp-dialog form { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.gcp-dialog h3 { margin: 0; font-size: 16px; }
+.gcp-dialog .field { flex-direction: column; align-items: stretch; gap: 3px; font-size: 12px; }
+.gcp-coords { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.gcp-coords input { width: 100%; }
 
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr 1fr; grid-template-rows: 30vh 1fr; }

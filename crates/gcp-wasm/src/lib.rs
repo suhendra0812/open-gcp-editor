@@ -58,6 +58,13 @@ pub fn gcps_to_wgs84(projection: &str, gcps_json: &str) -> Result<String, JsErro
     json(&gcps.iter().map(|g| p.to_wgs84(g.x, g.y)).collect::<Vec<_>>())
 }
 
+/// Convert one WGS84 point to the projection's coordinates. Returns `[x, y]`.
+#[wasm_bindgen(js_name = wgs84ToProjection)]
+pub fn wgs84_to_projection(projection: &str, lon: f64, lat: f64) -> Result<String, JsError> {
+    let p = Projection::parse(projection).map_err(js_err)?;
+    json(&p.from_wgs84(lon, lat))
+}
+
 /// Read EXIF GPS and size from the first bytes of an image.
 /// Returns `{gps: {lon, lat, alt} | null, width, height}`.
 #[wasm_bindgen(js_name = readImageInfo)]

@@ -76,14 +76,33 @@ Buka http://localhost:8000.
    - pratinjau tabel menandai kolom yang dipilih, dan contoh hasil konversi ke
      lintang/bujur ditampilkan beserta tautan peta. Ada peringatan kalau X/Y
      tampak tertukar atau proyeksinya salah.
+   Atau buat GCP langsung di **peta** (lihat di bawah).
 3. **Pilih foto** drone. Posisi GPS dibaca dari EXIF.
-4. Pilih GCP: foto diurutkan dari yang terdekat (dalam radius).
+4. Pilih GCP di daftar atau di peta: foto diurutkan dari yang terdekat (dalam radius).
 5. Klik foto, zoom ke titik GCP, lalu klik untuk menandai. Tandai tiap GCP pada
    minimal 3 foto.
 6. **Ekspor gcp_list.txt**, lalu unggah bersama foto saat membuat task di WebODM.
 
 Pekerjaan disimpan otomatis di browser (localStorage), tetapi foto harus
 dipilih ulang setelah halaman dibuka lagi.
+
+### Peta
+
+Tab **Peta** menampilkan semua GCP dan posisi GPS foto:
+
+- Warna GCP menunjukkan progres: oranye (belum ditandai), kuning (1–2 foto),
+  hijau (minimal 3 foto). GCP terpilih diberi lingkaran radius pencarian foto.
+- Titik foto biru berada dalam radius GCP terpilih. Klik titik foto untuk
+  membukanya di tab **Foto**.
+- Klik GCP untuk memilihnya, lalu klik sekali lagi (atau klik dua kali di
+  daftar) untuk mengedit nama, X, Y, Z, atau menghapusnya. Tanda di foto ikut
+  berganti nama atau ikut terhapus.
+- **+ Tambah GCP**, lalu klik lokasi di peta: X/Y diisi dari titik yang diklik
+  dalam proyeksi yang aktif. Ganti dengan koordinat survei bila ada. Esc untuk
+  berhenti.
+- Peta dasar: OpenStreetMap atau citra satelit Esri, dan keduanya perlu
+  internet. Perhatikan ketentuan penggunaan tiap penyedia untuk pemakaian
+  komersial atau intensif.
 
 ## Proyeksi yang didukung
 
@@ -119,7 +138,6 @@ zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
 
 ## Rencana berikutnya
 
-- Peta (Leaflet/MapLibre) untuk melihat dan membuat GCP dengan klik
 - Mengambil foto langsung dari project WebODM (endpoint `api_mount_points`)
 - Membaca GeoTIFF dan menangani orientasi EXIF selain 1
 - Deteksi target GCP otomatis (classifier dilatih sendiri)
@@ -129,3 +147,6 @@ zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
 
 [GNU Affero General Public License v3.0 atau versi lebih baru](LICENSE)
 (`AGPL-3.0-or-later`), sama dengan WebODM.
+
+Pustaka pihak ketiga yang disertakan: [Leaflet](https://leafletjs.com) 1.9.4
+di `web/vendor/leaflet/` (BSD 2-Clause, lihat `web/vendor/leaflet/LICENSE`).
