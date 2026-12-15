@@ -5,6 +5,8 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Ditambahkan
 - Ambil foto langsung dari project/task WebODM (tombol **Ambil dari WebODM**,
   muncul hanya di dalam WebODM). Endpoint plugin baru
