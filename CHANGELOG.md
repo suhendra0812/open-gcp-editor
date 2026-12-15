@@ -5,6 +5,8 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Ditambahkan
 - **Tambah folder** (semua foto di folder dan subfolder) dan **Tambah foto**
   (file satu per satu). Keduanya bisa diulang dari beberapa folder dan selalu
