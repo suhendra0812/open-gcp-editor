@@ -5,6 +5,12 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Ditambahkan
+- Ambil foto langsung dari project/task WebODM (tombol **Ambil dari WebODM**,
+  muncul hanya di dalam WebODM). Endpoint plugin baru
+  `GET /api/plugins/open-gcp-editor/task/<id>/images` mendaftar foto task.
+  EXIF dibaca lewat HTTP Range, dan thumbnail memakai endpoint WebODM.
+
 ## [0.2.0] - 2026-12-15
 
 ### Ditambahkan

@@ -278,10 +278,135 @@ async function loadImages(files) {
   map.fit();
 }
 
+/** Full-resolution URL: a server URL for WebODM images, an object URL for local files. */
 function imageUrl(img) {
   img.url ??= URL.createObjectURL(img.file);
   return img.url;
 }
+
+const thumbUrl = (img) => img.thumb ?? imageUrl(img);
+
+function clearImages() {
+  for (const img of state.images.values()) if (img.file && img.url) URL.revokeObjectURL(img.url);
+  state.images.clear();
+  state.activeImage = null;
+}
+
+// ---------- WebODM: use the images of a project's task ----------
+
+const WEBODM_PLUGIN_API = '/api/plugins/open-gcp-editor';
+const TASK_STATUS = { 10: 'antre', 20: 'diproses', 30: 'gagal', 40: 'selesai', 50: 'dibatalkan' };
+const webodm = { tasks: [] };
+
+async function getJson(url) {
+  const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`WebODM menjawab ${res.status} untuk ${url}`);
+  return res.json();
+}
+
+/** Show the WebODM button only when the editor runs inside WebODM. */
+async function detectWebodm() {
+  try {
+    const projects = await getJson('/api/projects/?ordering=-created_at');
+    $('webodm-open').hidden = !Array.isArray(projects);
+  } catch {
+    // Standalone: no WebODM API here.
+  }
+}
+
+async function openWebodmDialog() {
+  const projects = await getJson('/api/projects/?ordering=-created_at');
+  if (!projects.length) throw new Error('Belum ada project di WebODM.');
+  $('webodm-project').replaceChildren(...projects.map((p) => new Option(p.name, p.id)));
+  $('webodm-error').hidden = true;
+  $('webodm-info').textContent = 'Foto diambil langsung dari server WebODM, tanpa unggah ulang. Posisi GPS dibaca dari bagian awal tiap file.';
+  $('webodm-dialog').showModal();
+  await loadWebodmTasks();
+}
+
+async function loadWebodmTasks() {
+  const pid = $('webodm-project').value;
+  $('webodm-load').disabled = true;
+  $('webodm-task').replaceChildren(new Option('Memuat…', ''));
+  webodm.tasks = await getJson(`/api/projects/${encodeURIComponent(pid)}/tasks/?ordering=-created_at`);
+  const tasks = webodm.tasks.filter((t) => t.images_count > 0);
+  $('webodm-task').replaceChildren(...(tasks.length
+    ? tasks.map((t) => new Option(
+      `${t.name || 'Task tanpa nama'} — ${t.images_count} foto${TASK_STATUS[t.status] ? ` (${TASK_STATUS[t.status]})` : ''}`, t.id))
+    : [new Option('Tidak ada task berisi foto', '')]));
+  $('webodm-load').disabled = !tasks.length;
+}
+
+/** Run `fn` over `items` with at most `limit` running at once. */
+async function mapLimit(items, limit, fn) {
+  let next = 0;
+  const worker = async () => { while (next < items.length) await fn(items[next++]); };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** EXIF from the first bytes of a server image (HTTP Range), whole file as fallback. */
+async function readRemoteInfo(url) {
+  const res = await fetch(url, { credentials: 'same-origin', headers: { Range: `bytes=0-${EXIF_BYTES - 1}` } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  try {
+    return call(core.readImageInfo, bytes);
+  } catch (e) {
+    if (res.status !== 206) throw e; // already had the whole file
+    const full = await fetch(url, { credentials: 'same-origin' });
+    return call(core.readImageInfo, new Uint8Array(await full.arrayBuffer()));
+  }
+}
+
+async function loadWebodmTask() {
+  const pid = $('webodm-project').value;
+  const tid = $('webodm-task').value;
+  const task = webodm.tasks.find((t) => String(t.id) === tid);
+  const label = task?.name || 'Task tanpa nama';
+  $('webodm-dialog').close();
+  setStatus(`Mengambil daftar foto task "${label}"…`);
+
+  const { images } = await getJson(`${WEBODM_PLUGIN_API}/task/${encodeURIComponent(tid)}/images`);
+  if (!images.length) {
+    throw new Error(`Foto asli task "${label}" tidak ada di server WebODM (misalnya task hasil impor).`);
+  }
+
+  clearImages();
+  const base = `/api/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}/images`;
+  let done = 0;
+  let withGps = 0;
+  await mapLimit(images, 6, async ({ name }) => {
+    const file = encodeURIComponent(name);
+    const url = `${base}/download/${file}`;
+    let info = { gps: null };
+    try { info = await readRemoteInfo(url); } catch (e) { console.warn(name, e); }
+    state.images.set(name, {
+      url, thumb: `${base}/thumbnail/${file}?size=320`,
+      lon: info.gps?.lon, lat: info.gps?.lat, width: info.width, height: info.height,
+    });
+    if (info.gps) withGps++;
+    if (++done % 10 === 0) setStatus(`Membaca EXIF dari WebODM ${done}/${images.length}…`);
+  });
+
+  setStatus(`${images.length} foto dari task "${label}" dimuat, ${withGps} punya posisi GPS.`);
+  renderAll();
+  map.fit();
+}
+
+function webodmGuard(fn) {
+  return async (...args) => {
+    try { await fn(...args); } catch (e) {
+      console.error(e);
+      $('webodm-error').textContent = e.message ?? String(e);
+      $('webodm-error').hidden = false;
+    }
+  };
+}
+
+$('webodm-open').addEventListener('click', guard(openWebodmDialog));
+$('webodm-project').addEventListener('change', webodmGuard(loadWebodmTasks));
+$('webodm-cancel').addEventListener('click', () => $('webodm-dialog').close());
+$('webodm-form').addEventListener('submit', (e) => { e.preventDefault(); guard(loadWebodmTask)(); });
 
 function rankedImages() {
   const i = state.gcps.findIndex((g) => g.name === state.activeGcp);
@@ -365,7 +490,7 @@ function renderThumbs() {
     const img = document.createElement('img');
     img.loading = 'lazy';
     img.decoding = 'async';
-    img.src = imageUrl(state.images.get(name));
+    img.src = thumbUrl(state.images.get(name));
     const label = document.createElement('div');
     label.className = 'label';
     label.innerHTML = '<span></span><span></span>';
@@ -738,3 +863,4 @@ $('add-gcp').addEventListener('click', () => map.setAdding(!map.adding));
 restore();
 showTab('map');
 renderAll();
+detectWebodm();

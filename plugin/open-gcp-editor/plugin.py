@@ -3,6 +3,8 @@ from django.shortcuts import render
 
 from app.plugins import Menu, MountPoint, PluginBase
 
+from .api import TaskImages
+
 
 class Plugin(PluginBase):
     def main_menu(self):
@@ -22,3 +24,6 @@ class Plugin(PluginBase):
             )
 
         return [MountPoint("$", editor)]
+
+    def api_mount_points(self):
+        return [MountPoint(r"task/(?P<pk>[^/.]+)/images$", TaskImages.as_view())]

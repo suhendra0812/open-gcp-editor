@@ -31,6 +31,7 @@
     <label class="btn">Pilih foto
       <input type="file" id="image-files" accept="image/jpeg,image/tiff" multiple hidden>
     </label>
+    <button type="button" id="webodm-open" class="btn" hidden>Ambil dari WebODM</button>
     <label class="field">Radius (m)
       <input id="radius" type="number" value="200" min="10" step="10">
     </label>
@@ -66,6 +67,21 @@
       <canvas id="viewer" hidden></canvas>
       <p id="hint" class="hint"></p>
     </section>
+
+    <dialog id="webodm-dialog" class="gcp-dialog">
+      <form method="dialog" id="webodm-form">
+        <h3>Ambil foto dari WebODM</h3>
+        <label class="field">Project <select id="webodm-project"></select></label>
+        <label class="field">Task <select id="webodm-task"></select></label>
+        <p id="webodm-info" class="hint"></p>
+        <p id="webodm-error" class="csv-result error" hidden></p>
+        <div class="csv-actions">
+          <span class="spacer"></span>
+          <button type="button" id="webodm-cancel" class="btn">Batal</button>
+          <button type="submit" id="webodm-load" class="btn primary" disabled>Muat foto</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="gcp-dialog" class="gcp-dialog">
       <form method="dialog" id="gcp-form">

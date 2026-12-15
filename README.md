@@ -77,7 +77,9 @@ Buka http://localhost:8000.
      lintang/bujur ditampilkan beserta tautan peta. Ada peringatan kalau X/Y
      tampak tertukar atau proyeksinya salah.
    Atau buat GCP langsung di **peta** (lihat di bawah).
-3. **Pilih foto** drone. Posisi GPS dibaca dari EXIF.
+3. **Pilih foto** drone dari komputer, atau (di dalam WebODM) **Ambil dari
+   WebODM**: pilih project dan task, dan foto yang sudah diunggah ke task itu
+   langsung dipakai tanpa unggah ulang. Posisi GPS dibaca dari EXIF.
 4. Pilih GCP di daftar atau di peta: foto diurutkan dari yang terdekat (dalam radius).
 5. Klik foto, zoom ke titik GCP, lalu klik untuk menandai. Tandai tiap GCP pada
    minimal 3 foto.
@@ -85,6 +87,22 @@ Buka http://localhost:8000.
 
 Pekerjaan disimpan otomatis di browser (localStorage), tetapi foto harus
 dipilih ulang setelah halaman dibuka lagi.
+
+### Foto dari project WebODM
+
+Tombol **Ambil dari WebODM** hanya muncul kalau editor dibuka dari plugin di
+WebODM. Daftar project dan task memakai API WebODM dengan hak akses pengguna
+yang login, dan hanya task berisi foto yang ditampilkan.
+
+- Nama foto diambil dari endpoint plugin
+  `GET /api/plugins/open-gcp-editor/task/<task id>/images`, karena WebODM tidak
+  punya API untuk mendaftar foto task. Hak akses mengikuti project task.
+- GPS dibaca dari 512 KB pertama tiap foto (HTTP Range, 6 foto sekaligus).
+  Thumbnail dibuat oleh server WebODM, dan foto resolusi penuh baru diunduh
+  saat dibuka.
+- Task hasil impor (tanpa foto asli di server) tidak bisa dipakai, dan editor
+  menampilkan pesannya.
+- Memuat task mengganti daftar foto yang sedang terbuka.
 
 ### Peta
 
@@ -138,7 +156,6 @@ zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
 
 ## Rencana berikutnya
 
-- Mengambil foto langsung dari project WebODM (endpoint `api_mount_points`)
 - Membaca GeoTIFF dan menangani orientasi EXIF selain 1
 - Deteksi target GCP otomatis (classifier dilatih sendiri)
 - Build desktop dengan Tauri dari folder `web/` yang sama
