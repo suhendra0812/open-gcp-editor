@@ -1390,8 +1390,87 @@ document.addEventListener('keydown', guard(async (e) => {
   else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); await suggestTarget(false); }
 }));
 $('tab-map').addEventListener('click', () => showTab('map'));
+// Leaflet needs telling when its box changes size (window, rail or strip resized).
+new ResizeObserver(() => { if (state.tab === 'map') map.invalidate(); }).observe($('map'));
 $('tab-photo').addEventListener('click', () => showTab('photo'));
 $('add-gcp').addEventListener('click', () => map.setAdding(!map.adding));
+
+// ---------- resizable rail and photo strip ----------
+
+const LAYOUT_KEY = 'open-gcp-editor:layout';
+const PANES = {
+  // rail width in px
+  rail: { el: 'split-rail', prop: '--rail', min: 220, max: () => Math.max(220, Math.min(640, innerWidth * 0.5)) },
+  // thumbnail width in px: the strip is about 2/3 of it plus the label tall
+  strip: { el: 'split-strip', prop: '--thumb', min: 96, max: () => Math.max(96, innerHeight * 0.45 * 1.5) },
+};
+
+const layout = (() => {
+  try { return JSON.parse(localStorage.getItem(LAYOUT_KEY)) ?? {}; } catch { return {}; }
+})();
+
+function paneSize(key) {
+  const v = parseFloat(getComputedStyle($(PANES[key].el)).getPropertyValue(PANES[key].prop));
+  if (!Number.isNaN(v)) return v;
+  return key === 'rail' ? $('split-rail').previousElementSibling.getBoundingClientRect().width
+    : document.querySelector('.thumb')?.getBoundingClientRect().width ?? 180;
+}
+
+/** Set (or with null, reset) a pane size; it is kept for the next visit. */
+function setPaneSize(key, px) {
+  const { el, prop, min, max } = PANES[key];
+  const root = document.documentElement.style;
+  if (px === null) {
+    root.removeProperty(prop);
+    delete layout[key];
+  } else {
+    const v = Math.round(Math.min(max(), Math.max(min, px)));
+    root.setProperty(prop, `${v}px`);
+    layout[key] = v;
+  }
+  localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+  const now = Math.round(paneSize(key));
+  Object.assign($(el), { ariaValueNow: String(now), ariaValueMin: String(min), ariaValueMax: String(Math.round(max())) });
+}
+
+for (const [key, pane] of Object.entries(PANES)) {
+  const handle = $(pane.el);
+  const horizontal = key === 'rail';
+  if (layout[key]) setPaneSize(key, layout[key]);
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const start = { x: e.clientX, y: e.clientY, size: paneSize(key) };
+    document.body.classList.add(horizontal ? 'resizing-col' : 'resizing-row');
+    handle.classList.add('dragging');
+    const move = (ev) => setPaneSize(key, horizontal
+      ? start.size + (ev.clientX - start.x)
+      : start.size + (start.y - ev.clientY) * 1.5); // dragging up makes the strip taller
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      document.body.classList.remove('resizing-col', 'resizing-row');
+      handle.classList.remove('dragging');
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  });
+  handle.addEventListener('dblclick', () => setPaneSize(key, null));
+  handle.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 64 : 16;
+    const grow = horizontal ? { ArrowRight: 1, ArrowLeft: -1 } : { ArrowUp: 1, ArrowDown: -1 };
+    if (e.key in grow) setPaneSize(key, paneSize(key) + grow[e.key] * step);
+    else if (e.key === 'Home') setPaneSize(key, pane.min);
+    else if (e.key === 'End') setPaneSize(key, pane.max());
+    else if (e.key === 'Enter' || e.key === 'Escape') setPaneSize(key, null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation(); // not the photo shortcuts (Enter accepts a suggestion)
+  });
+}
 
 // ---------- language ----------
 

@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- The side panel and the photo strip can be resized by dragging their edge
+  (or with the arrow keys once focused); double-click resets them. The sizes
+  are kept for the next visit.
+
 ### Fixed
 - CSV import recognises prefixed coordinate columns, such as
   `esrignss_latitude`, `esrignss_longitude` and `esrignss_altitude` from Esri

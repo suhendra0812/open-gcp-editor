@@ -184,6 +184,15 @@ browser by WebAssembly, since most browsers cannot show TIFF.
   server's thumbnail is tried first; a TIFF is only decoded in the browser when
   the server cannot make one (this downloads the whole file).
 
+### Layout
+
+Drag the edge between the side panel and the map/photo to make the panel
+wider or narrower, and the top edge of the photo strip to make the
+thumbnails bigger or smaller (the map or photo takes the rest). Once a
+handle has focus, the arrow keys move it too (Shift for bigger steps), and
+a double-click or Enter puts it back to its default size. The sizes are
+remembered in the browser.
+
 ### Target suggestions
 
 When a photo is opened for a GCP that is not marked on it yet, the editor

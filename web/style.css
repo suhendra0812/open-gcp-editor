@@ -18,6 +18,7 @@
   --ok-soft: #e4f2e8;
   --radius: 3px;
   --rail: 300px;
+  --thumb-auto: clamp(150px, 12vw, 220px); /* thumbnail width unless the strip is resized */
   font: 15px/1.45 "Bahnschrift", "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -37,9 +38,25 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 
 .app {
   height: 100%;
+  position: relative;
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
 }
+
+/* ---------- resize handles: drag, arrow keys, double-click to reset ---------- */
+
+.splitter { position: absolute; z-index: 1001; touch-action: none; }
+.splitter::after { content: ""; position: absolute; background: var(--action); opacity: 0; transition: opacity .12s; }
+.splitter:hover::after, .splitter:focus-visible::after, .splitter.dragging::after { opacity: 1; }
+.splitter:focus-visible { outline: none; }
+/* between the rail and the map/photo */
+.splitter-col { top: 0; bottom: 0; left: calc(var(--rail) - 4px); width: 8px; cursor: col-resize; }
+.splitter-col::after { top: 0; bottom: 0; left: 3px; width: 2px; }
+/* on top of the photo strip */
+.splitter-row { left: 0; right: 0; top: -5px; height: 9px; cursor: row-resize; }
+.splitter-row::after { left: 0; right: 0; top: 4px; height: 2px; }
+body.resizing-col { cursor: col-resize; user-select: none; }
+body.resizing-row { cursor: row-resize; user-select: none; }
 
 /* ---------- rail ---------- */
 
@@ -153,14 +170,18 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 
 /* ---------- photo strip ---------- */
 
-.strip { background: var(--surface); border-top: 1px solid var(--line); padding: 10px 12px 12px; min-width: 0; }
+.strip { position: relative; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 12px 12px; min-width: 0; }
 .strip h2 { font-size: 13px; color: var(--ink-soft); }
 .strip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-height: 26px; }
 .strip-head .btn { white-space: nowrap; }
-.thumbs { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; }
+.thumbs {
+  display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity;
+  /* as tall as a thumbnail (3:2 photo plus label), so the strip keeps its size when empty */
+  min-height: calc(var(--thumb, var(--thumb-auto)) * 2 / 3 + 32px);
+}
 .thumbs .empty { margin: 0; padding: 18px 0; color: var(--ink-soft); font-size: 13px; }
 .thumb {
-  flex: 0 0 clamp(150px, 12vw, 220px); scroll-snap-align: start; cursor: pointer;
+  flex: 0 0 var(--thumb, var(--thumb-auto)); scroll-snap-align: start; cursor: pointer;
   border: 2px solid transparent; border-radius: var(--radius); background: var(--paper);
 }
 .thumb:hover { border-color: var(--line); }
@@ -220,8 +241,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 /* ---------- smaller screens ---------- */
 
 @media (max-width: 1100px) {
-  :root { --rail: 260px; }
-  .thumb { flex-basis: 144px; }
+  :root { --rail: 260px; --thumb-auto: 144px; }
 }
 
 @media (max-width: 760px) {
@@ -234,7 +254,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   .rail-foot { position: sticky; bottom: 0; z-index: 500; background: var(--surface); }
   .work { grid-template-rows: auto 62vh auto auto auto; }
   .viewer-title { order: 3; flex-basis: 100%; }
-  .thumb { flex-basis: 128px; }
+  :root { --thumb-auto: 128px; }
+  .splitter-col { display: none; } /* the rail sits above the map here */
   .coords, .csv-mapping { grid-template-columns: minmax(0, 1fr); }
 }
 
