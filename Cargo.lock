@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "gcp-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "kamadak-exif",
  "serde",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "gcp-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "gcp-core",
  "serde",

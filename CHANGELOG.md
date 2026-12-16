@@ -5,6 +5,8 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
 ### Ditambahkan
 - Foto TIFF bisa dibuka dan ditandai di semua browser, termasuk TIFF 16-bit,
   float, dan multispektral. Dekoder TIFF di WASM (crate `tiff`) mendukung LZW,
