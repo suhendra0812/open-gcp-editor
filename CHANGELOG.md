@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
 ### Added
 - English interface, alongside Indonesian. English is the default; inside
   WebODM the editor follows WebODM's language (the plugin passes it as
