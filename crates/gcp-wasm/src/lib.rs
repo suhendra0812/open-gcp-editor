@@ -2,7 +2,7 @@
 //! JS side free of generated classes: `JSON.parse(fn(...))`.
 //! Errors become JS exceptions carrying the message.
 
-use gcp_core::{csv, exif, gcp_list::GcpList, geo, projection::Projection, Gcp, Observation};
+use gcp_core::{csv, exif, gcp_list::GcpList, geo, orientation, projection::Projection, Gcp, Observation};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -90,4 +90,17 @@ pub fn export_gcp_list(projection: &str, gcps_json: &str, observations_json: &st
         observations: serde_json::from_str::<Vec<Observation>>(observations_json).map_err(js_err)?,
     };
     list.to_text().map_err(js_err)
+}
+
+/// Map a point between the raw (stored) pixel grid of a `raw_w` × `raw_h` image
+/// and the upright image the browser displays for EXIF `orientation`.
+/// `to_raw` true: displayed → raw; false: raw → displayed. Returns `[x, y]`.
+#[wasm_bindgen(js_name = orientPoint)]
+pub fn orient_point(orientation: u32, raw_w: f64, raw_h: f64, x: f64, y: f64, to_raw: bool) -> Vec<f64> {
+    let (a, b) = if to_raw {
+        orientation::display_to_raw(orientation, raw_w, raw_h, x, y)
+    } else {
+        orientation::raw_to_display(orientation, raw_w, raw_h, x, y)
+    };
+    vec![a, b]
 }

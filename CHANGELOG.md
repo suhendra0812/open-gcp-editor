@@ -5,6 +5,12 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Ditambahkan
+- Dukungan orientasi EXIF (nilai 2–8): foto ditampilkan tegak, sedangkan tanda
+  disimpan dan diekspor dalam piksel mentah file seperti yang dibaca ODM.
+  Sebelumnya, tanda pada foto berotasi masuk `gcp_list.txt` di posisi yang
+  salah. Judul penampil menyebut orientasi foto.
+
 ## [0.4.0] - 2026-12-15
 
 ### Ditambahkan

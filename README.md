@@ -116,6 +116,15 @@ yang login, dan hanya task berisi foto yang ditampilkan.
   disk. Tanpa restart, editor versi baru tampil tetapi endpoint daftar foto
   belum ada, dan editor menampilkan pesan "Endpoint plugin … belum aktif".
 
+### Orientasi foto (EXIF)
+
+Foto dengan tag EXIF Orientation selain 1 (diputar atau dicerminkan, umum pada
+kamera ponsel atau foto yang diputar di aplikasi lain) ditampilkan tegak, dan
+judul penampil menyebut orientasinya. Tanda tetap disimpan dan diekspor dalam
+grid piksel mentah file, karena ODM/OpenSfM membaca foto tanpa menerapkan
+orientasi EXIF (`IMREAD_IGNORE_ORIENTATION`). Klik pada foto tegak dikonversi
+otomatis, jadi tidak ada langkah tambahan.
+
 ### Peta
 
 Tab **Peta** menampilkan semua GCP dan posisi GPS foto:
@@ -168,7 +177,7 @@ zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
 
 ## Rencana berikutnya
 
-- Membaca GeoTIFF dan menangani orientasi EXIF selain 1
+- Menampilkan foto TIFF/GeoTIFF di penampil foto
 - Deteksi target GCP otomatis (classifier dilatih sendiri)
 - Build desktop dengan Tauri dari folder `web/` yang sama
 

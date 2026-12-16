@@ -289,7 +289,7 @@ async function addImages(files) {
     state.images.set(file.name, {
       file, url: null, folder: folderOf(file),
       lon: info.gps?.lon, lat: info.gps?.lat,
-      width: info.width, height: info.height,
+      width: info.width, height: info.height, orientation: info.orientation,
     });
     if (info.gps) withGps++;
     if (++done % 25 === 0) setStatus(`Membaca EXIF ${done}/${fresh.length}…`);
@@ -450,7 +450,8 @@ async function loadWebodmTask() {
     try { info = await readRemoteInfo(url); } catch (e) { console.warn(name, e); }
     state.images.set(name, {
       url, thumb: `${base}/thumbnail/${file}?size=320`,
-      lon: info.gps?.lon, lat: info.gps?.lat, width: info.width, height: info.height,
+      lon: info.gps?.lon, lat: info.gps?.lat,
+      width: info.width, height: info.height, orientation: info.orientation,
     });
     if (info.gps) withGps++;
     if (++done % 10 === 0) setStatus(`Membaca EXIF dari WebODM ${done}/${images.length}…`);
@@ -609,8 +610,10 @@ function updateViewerBar() {
       : `${state.gcps.length} GCP · ${withGps} foto ber-GPS`;
     $('hint').textContent = 'Klik GCP: pilih · Klik GCP terpilih atau klik dua kali di daftar: edit · Klik titik foto: buka foto';
   } else {
+    const rotated = state.activeImage && viewer.orientation !== 1
+      ? ` (ditampilkan tegak, orientasi EXIF ${viewer.orientation})` : '';
     $('viewer-title').textContent = state.activeImage
-      ? `${state.activeImage} — klik untuk menandai ${state.activeGcp ?? '(pilih GCP)'}`
+      ? `${state.activeImage}${rotated} — klik untuk menandai ${state.activeGcp ?? '(pilih GCP)'}`
       : 'Pilih foto dari daftar atau dari peta';
     $('hint').textContent = 'Scroll: zoom · Seret: geser · Klik: tandai posisi GCP · Klik dua kali: pas layar';
   }
@@ -807,7 +810,12 @@ const viewer = (() => {
   const canvas = $('viewer');
   const ctx = canvas.getContext('2d');
   let img = null;
-  let view = { s: 1, ox: 0, oy: 0 }; // screen = image * s + offset
+  // The browser draws photos upright per EXIF orientation; marks are stored in
+  // raw (stored) pixels, which is what ODM/OpenSfM read. `orient` converts.
+  let orient = { o: 1, w: 0, h: 0 };
+  let view = { s: 1, ox: 0, oy: 0 }; // screen = displayed image * s + offset
+  const toDisplay = (x, y) => (orient.o === 1 ? [x, y] : core.orientPoint(orient.o, orient.w, orient.h, x, y, false));
+  const toRaw = (u, v) => (orient.o === 1 ? [u, v] : core.orientPoint(orient.o, orient.w, orient.h, u, v, true));
   let drag = null;
 
   function fit() {
@@ -833,8 +841,9 @@ const viewer = (() => {
     ctx.drawImage(img, 0, 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const o of state.observations.filter((o) => o.image === state.activeImage)) {
-      const x = o.px * view.s + view.ox;
-      const y = o.py * view.s + view.oy;
+      const [u, v] = toDisplay(o.px, o.py);
+      const x = u * view.s + view.ox;
+      const y = v * view.s + view.oy;
       const active = o.gcp === state.activeGcp;
       const r = 10 * devicePixelRatio;
       ctx.strokeStyle = active ? '#e8590c' : 'rgba(255,255,255,.7)';
@@ -883,9 +892,9 @@ const viewer = (() => {
     drag = null;
     if (!wasClick || !state.activeGcp) return;
     const [x, y] = toCanvas(e);
-    const px = (x - view.ox) / view.s;
-    const py = (y - view.oy) / view.s;
-    if (px >= 0 && py >= 0 && px <= img.naturalWidth && py <= img.naturalHeight) setMark(px, py);
+    const u = (x - view.ox) / view.s;
+    const v = (y - view.oy) / view.s;
+    if (u >= 0 && v >= 0 && u <= img.naturalWidth && v <= img.naturalHeight) setMark(...toRaw(u, v));
   });
   canvas.addEventListener('dblclick', () => { fit(); draw(); });
 
@@ -894,10 +903,20 @@ const viewer = (() => {
   return {
     draw,
     clear() { img = null; draw(); },
-    async show(url) {
+    /** Upright display orientation in effect for the current photo (1 = none). */
+    get orientation() { return img ? orient.o : 1; },
+    /** `meta`: EXIF `{orientation, width, height}` of the photo (raw size). */
+    async show(url, meta = {}) {
       const el = new Image();
       el.src = url;
       await el.decode();
+      const dw = el.naturalWidth;
+      const dh = el.naturalHeight;
+      let o = meta.orientation ?? 1;
+      const swaps = o >= 5 && o <= 8;
+      // A browser that did not rotate shows the raw size for a 90° orientation.
+      if (swaps && dw === meta.width && dh === meta.height && dw !== dh) o = 1;
+      orient = swaps && o !== 1 ? { o, w: dh, h: dw } : { o, w: dw, h: dh };
       img = el;
       fit();
       draw();
@@ -909,7 +928,9 @@ async function openImage(name) {
   state.activeImage = name;
   showTab('photo');
   renderAll();
-  await viewer.show(imageUrl(state.images.get(name)));
+  const img = state.images.get(name);
+  await viewer.show(imageUrl(img), img);
+  updateViewerBar();
 }
 
 // ---------- wiring ----------

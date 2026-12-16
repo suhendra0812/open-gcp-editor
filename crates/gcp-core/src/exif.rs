@@ -18,8 +18,11 @@ pub struct GpsPosition {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageInfo {
     pub gps: Option<GpsPosition>,
+    /// Stored (raw) pixel size, before EXIF orientation is applied.
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// EXIF Orientation tag, 1–8 (1 = upright). `None` when absent.
+    pub orientation: Option<u32>,
 }
 
 /// Read EXIF from image bytes. `Ok` with `gps: None` when the image has EXIF but
@@ -59,6 +62,7 @@ pub fn read_image_info(bytes: &[u8]) -> Result<ImageInfo, crate::Error> {
         gps,
         width: uint(&[Tag::PixelXDimension, Tag::ImageWidth]),
         height: uint(&[Tag::PixelYDimension, Tag::ImageLength]),
+        orientation: uint(&[Tag::Orientation]).filter(|o| (1..=8).contains(o)),
     })
 }
 
@@ -81,7 +85,11 @@ mod tests {
 
     /// Minimal JPEG: SOI, APP1 "Exif" with a TIFF block, EOI.
     fn jpeg_with_gps(lat: f64, lon: f64, alt: f64) -> Vec<u8> {
-        let fields = [
+        jpeg_with(lat, lon, alt, None)
+    }
+
+    fn jpeg_with(lat: f64, lon: f64, alt: f64, orientation: Option<u16>) -> Vec<u8> {
+        let mut fields = vec![
             Field { tag: Tag::GPSLatitudeRef, ifd_num: In::PRIMARY, value: Value::Ascii(vec![b"S".to_vec()]) },
             Field { tag: Tag::GPSLatitude, ifd_num: In::PRIMARY, value: dms(lat) },
             Field { tag: Tag::GPSLongitudeRef, ifd_num: In::PRIMARY, value: Value::Ascii(vec![b"E".to_vec()]) },
@@ -91,6 +99,9 @@ mod tests {
             Field { tag: Tag::PixelXDimension, ifd_num: In::PRIMARY, value: Value::Long(vec![5472]) },
             Field { tag: Tag::PixelYDimension, ifd_num: In::PRIMARY, value: Value::Long(vec![3648]) },
         ];
+        if let Some(o) = orientation {
+            fields.push(Field { tag: Tag::Orientation, ifd_num: In::PRIMARY, value: Value::Short(vec![o]) });
+        }
         let mut writer = Writer::new();
         for f in &fields {
             writer.push_field(f);
@@ -115,6 +126,15 @@ mod tests {
         assert!((gps.lon - 107.15).abs() < 1e-6, "{gps:?}");
         assert!((gps.alt.unwrap() - 95.2).abs() < 1e-6);
         assert_eq!((info.width, info.height), (Some(5472), Some(3648)));
+        assert_eq!(info.orientation, None);
+    }
+
+    #[test]
+    fn reads_orientation() {
+        let info = read_image_info(&jpeg_with(6.33, 107.15, 95.2, Some(6))).unwrap();
+        assert_eq!(info.orientation, Some(6));
+        let info = read_image_info(&jpeg_with(6.33, 107.15, 95.2, Some(0))).unwrap();
+        assert_eq!(info.orientation, None, "out-of-range values are dropped");
     }
 
     #[test]
