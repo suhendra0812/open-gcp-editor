@@ -208,6 +208,12 @@ there (two black and two white quadrants, the common survey target):
 - **Find target** (or F) searches the visible area when you are zoomed in, or
   the estimated area otherwise. Use it for photos without heading or height
   data (other drones, edited photos), or after panning to a target.
+- **Find on all photos** (above the photo strip) searches every nearby photo
+  that does not have the selected GCP marked yet, outlines the photos with a
+  suggestion in dashed yellow, and opens the first. Enter accepts a suggestion
+  and opens the next photo, Esc skips it. On the DJI survey below it checked
+  40 photos in about 5 seconds; accepting all 15 suggestions for one GCP gave
+  marks within 1 pixel of the hand marks.
 
 On a DJI Mavic 3 survey (4000 × 3000 photos from 120 m, targets about 27
 pixels wide) the suggestion was within 1 pixel of the hand-marked centre

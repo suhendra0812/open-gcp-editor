@@ -19,6 +19,7 @@ const state = {
   activeImage: null,
   tab: 'map',        // 'map' | 'photo'
   suggestion: null,  // {gcp, image, pick: {x, y, score} | null, area: {x, y, radius} | null}, raw px
+  review: null,      // Find on all photos: {gcp, results: Map(image -> suggestion), order, skipped: Set, running}
 };
 
 const $ = (id) => document.getElementById(id);
@@ -646,6 +647,7 @@ function renderThumbs() {
     div.className = 'thumb';
     div.classList.toggle('active', name === state.activeImage);
     div.classList.toggle('marked', !!findObs(state.activeGcp, name));
+    div.classList.toggle('suggested', !findObs(state.activeGcp, name) && !!reviewResult(name)?.pick);
     const img = document.createElement('img');
     img.loading = 'lazy';
     img.decoding = 'async';
@@ -674,6 +676,7 @@ function renderAll() {
   $('photo-summary').textContent = state.images.size ? t('photoCount', state.images.size) : '';
   $('remove-mark').disabled = !findObs(state.activeGcp, state.activeImage);
   $('find-target').disabled = !state.activeGcp || !state.activeImage;
+  $('find-all').disabled = !state.activeGcp || !state.images.size || !!state.review?.running;
 }
 
 // ---------- tabs: map / photo ----------
@@ -1135,7 +1138,11 @@ async function openImage(name) {
   }
   updateViewerBar();
   if (state.activeGcp && !findObs(state.activeGcp, name)) {
-    try { await suggestTarget(true); } catch (e) { console.warn('target search', e); }
+    const found = reviewResult(name);
+    if (found) showFound(found);
+    else {
+      try { await suggestTarget(true); } catch (e) { console.warn('target search', e); }
+    }
   }
 }
 
@@ -1150,15 +1157,28 @@ function currentSuggestion() {
   return s && s.image === state.activeImage && s.gcp === state.activeGcp && !findObs(s.gcp, s.image) ? s : null;
 }
 
-/** Where the active GCP should be on the active photo, from GPS, height, heading and lens. */
-function predictActive() {
-  const i = state.gcps.findIndex((g) => g.name === state.activeGcp);
-  const img = state.images.get(state.activeImage);
+/** Where a GCP should be on a photo of raw size width × height, from GPS, height, heading and lens. */
+function predict(gcp, img, width, height) {
+  const i = state.gcps.findIndex((g) => g.name === gcp);
   const lonLat = state.gcpLonLat[i];
   if (i < 0 || !img || !lonLat || img.lon === undefined || !img.camera) return null;
-  const [width, height] = viewer.rawSize;
   const shot = { lon: img.lon, lat: img.lat, alt: img.alt ?? null, width, height, camera: img.camera };
   return call(core.predictPosition, JSON.stringify(shot), lonLat[0], lonLat[1], state.gcps[i].z ?? NaN);
+}
+
+const predictActive = () => predict(state.activeGcp, state.images.get(state.activeImage), ...viewer.rawSize);
+
+/**
+ * The best detector result, in raw pixels (`toRaw` maps from the searched
+ * pixels). The crispest, highest-contrast checker wins; being near the
+ * estimate only breaks near-ties, since drone GPS can put it metres off.
+ */
+function chooseTarget(found, toRaw, p, area) {
+  const weight = (c) => c.score * c.contrast
+    * (p ? 0.85 + 0.15 * Math.exp(-2 * ((c.x - p.x) ** 2 + (c.y - p.y) ** 2) / area.radius ** 2) : 1);
+  return found
+    .map((c) => { const [x, y] = toRaw(c.x, c.y); return { x, y, score: c.score, contrast: c.contrast }; })
+    .reduce((a, b) => (a && weight(a) >= weight(b) ? a : b), null);
 }
 
 /**
@@ -1198,15 +1218,7 @@ async function suggestTarget(auto) {
   const found = call(core.findTargets, px.data, px.w, px.h, ringMin, ringMax, 5);
   if (state.activeImage !== image || state.activeGcp !== gcp) return;
 
-  const candidates = found.map((c) => {
-    const [x, y] = viewer.toRaw(px.x + c.x, px.y + c.y);
-    return { x, y, score: c.score, contrast: c.contrast };
-  });
-  // The crispest, highest-contrast checker wins; being near the estimate only
-  // breaks near-ties, since drone GPS can put the estimate metres off.
-  const strength = (c) => c.score * c.contrast;
-  const weight = (c) => strength(c) * (p ? 0.85 + 0.15 * Math.exp(-2 * ((c.x - p.x) ** 2 + (c.y - p.y) ** 2) / area.radius ** 2) : 1);
-  const pick = candidates.reduce((a, b) => (a && weight(a) >= weight(b) ? a : b), null);
+  const pick = chooseTarget(found, (x, y) => viewer.toRaw(px.x + x, px.y + y), p, area);
   state.suggestion = { gcp, image, pick, area };
 
   const searchedAround = rect === around;
@@ -1227,7 +1239,125 @@ function acceptSuggestion() {
   if (!sg?.pick) return false;
   setMark(sg.pick.x, sg.pick.y);
   setStatus(() => t('accepted', sg.gcp));
+  if (reviewResult(sg.image)) guard(reviewNext)();
   return true;
+}
+
+/** Esc: drop the suggestion; while reviewing, go on to the next photo. */
+function dismissSuggestion() {
+  const sg = currentSuggestion();
+  if (!sg) return false;
+  state.suggestion = null;
+  viewer.draw();
+  if (reviewResult(sg.image)) {
+    state.review.skipped.add(sg.image);
+    guard(reviewNext)();
+  }
+  return true;
+}
+
+// ---------- Find on all photos ----------
+
+const FIND_ALL_PARALLEL = 2; // photos decoded at once: each is a full-size bitmap
+
+/** Result of Find on all photos for the active GCP on a photo, if any. */
+function reviewResult(image) {
+  const r = state.review;
+  return r && r.gcp === state.activeGcp ? r.results.get(image) ?? null : null;
+}
+
+/** Show a stored suggestion on the photo on screen. */
+function showFound(found) {
+  state.suggestion = { ...found };
+  const p = found.pick ?? found.area;
+  if (p) viewer.zoomTo(p.x, p.y, found.pick ? Math.max(40, 1.5 / found.gsd) : found.area.radius * 1.15);
+  const r = state.review;
+  const left = r.order.filter((n) => r.results.get(n)?.pick && !findObs(r.gcp, n) && !r.skipped.has(n)).length;
+  setStatus(() => (found.pick
+    ? t('reviewing', found.gcp, Math.round(found.pick.score * 100), left)
+    : t('noTargetNear', found.gcp)));
+  viewer.draw();
+}
+
+/** Look for the GCP's target on one photo, without showing it: decode, crop, detect. */
+async function findOnPhoto(gcp, image) {
+  const img = state.images.get(image);
+  const blob = img.file ?? await (async () => {
+    const res = await fetch(imageUrl(img), { credentials: 'same-origin' });
+    if (!res.ok) throw new Error(t('downloadFailed', res.status));
+    return res.blob();
+  })();
+  // Raw pixels, as the estimate and gcp_list.txt use them.
+  const bitmap = await createImageBitmap(blob, { imageOrientation: 'none' });
+  try {
+    const { width, height } = bitmap;
+    // A browser that rotated anyway: the raw grid is unknown, leave the photo for later.
+    if (img.width && img.height && (width !== img.width || height !== img.height)) return null;
+    const p = predict(gcp, img, width, height);
+    if (!p) return null;
+    const area = { x: p.x, y: p.y, radius: Math.min(p.radius, MAX_SEARCH_RADIUS) };
+    const x0 = Math.max(0, Math.floor(area.x - area.radius));
+    const y0 = Math.max(0, Math.floor(area.y - area.radius));
+    const w = Math.min(width, Math.ceil(area.x + area.radius)) - x0;
+    const h = Math.min(height, Math.ceil(area.y + area.radius)) - y0;
+    if (w < 16 || h < 16) return null; // the GCP is outside this photo
+    const g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+    g.drawImage(bitmap, -x0, -y0);
+    const found = call(core.findTargets, g.getImageData(0, 0, w, h).data, w, h, 0.08 / p.gsd, 0.5 / p.gsd, 5);
+    const pick = chooseTarget(found, (x, y) => [x0 + x, y0 + y], p, area);
+    return { gcp, image, pick, area, gsd: p.gsd };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Find the active GCP's target on every nearby photo that is not marked yet, then review them. */
+async function findOnAllPhotos() {
+  const gcp = state.activeGcp;
+  if (!gcp || state.review?.running) return;
+  const order = rankedImages().slice(0, MAX_THUMBS).map((r) => r.name)
+    .filter((n) => !findObs(gcp, n) && !isTiff(n));
+  if (!order.length) { setStatus(() => t('findAllNothing', gcp)); return; }
+
+  const review = { gcp, results: new Map(), order, skipped: new Set(), running: true };
+  state.review = review;
+  renderAll();
+  let done = 0;
+  setStatus(() => t('findAllProgress', gcp, done, order.length));
+  try {
+    await mapLimit(order, FIND_ALL_PARALLEL, async (name) => {
+      if (state.review !== review) return; // replaced by a newer run
+      try {
+        const found = await findOnPhoto(gcp, name);
+        if (found) review.results.set(name, found);
+      } catch (e) { console.warn(name, e); }
+      done++;
+      if (state.review === review) {
+        setStatus(() => t('findAllProgress', gcp, done, order.length));
+        if (state.activeGcp === gcp) renderThumbs();
+      }
+    });
+  } finally {
+    review.running = false;
+  }
+  if (state.review !== review) return;
+  const hits = order.filter((n) => review.results.get(n)?.pick).length;
+  renderAll();
+  if (!hits) { setStatus(() => t('findAllNone', gcp, order.length)); return; }
+  setStatus(() => t('findAllDone', gcp, hits, order.length));
+  if (state.activeGcp === gcp) await reviewNext();
+}
+
+/** Open the next photo with an unreviewed suggestion for the active GCP. */
+async function reviewNext() {
+  const r = state.review;
+  if (!r || r.gcp !== state.activeGcp || r.running) return;
+  const open = (n) => r.results.get(n)?.pick && !findObs(r.gcp, n) && !r.skipped.has(n);
+  const at = r.order.indexOf(state.activeImage);
+  const next = [...r.order.slice(at + 1), ...r.order.slice(0, Math.max(at, 0))].find(open);
+  if (next) { await openImage(next); return; }
+  const marks = state.observations.filter((o) => o.gcp === r.gcp).length;
+  setStatus(() => t('reviewDone', r.gcp, marks));
 }
 
 // ---------- wiring ----------
@@ -1250,12 +1380,13 @@ $('radius').addEventListener('change', guard(renderAll));
 $('export').addEventListener('click', guard(exportList));
 $('remove-mark').addEventListener('click', guard(removeMark));
 $('find-target').addEventListener('click', guard(() => suggestTarget(false)));
+$('find-all').addEventListener('click', guard(findOnAllPhotos));
 document.addEventListener('keydown', guard(async (e) => {
   if (state.tab !== 'photo' || document.querySelector('dialog[open]')) return;
   if (e.target instanceof Element && e.target.closest('input, select, textarea')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Enter' && acceptSuggestion()) e.preventDefault();
-  else if (e.key === 'Escape' && currentSuggestion()) { state.suggestion = null; viewer.draw(); }
+  else if (e.key === 'Escape' && dismissSuggestion()) e.preventDefault();
   else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); await suggestTarget(false); }
 }));
 $('tab-map').addEventListener('click', () => showTab('map'));

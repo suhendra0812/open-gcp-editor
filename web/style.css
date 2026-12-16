@@ -154,7 +154,9 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 /* ---------- photo strip ---------- */
 
 .strip { background: var(--surface); border-top: 1px solid var(--line); padding: 10px 12px 12px; min-width: 0; }
-.strip h2 { font-size: 13px; color: var(--ink-soft); margin-bottom: 8px; }
+.strip h2 { font-size: 13px; color: var(--ink-soft); }
+.strip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-height: 26px; }
+.strip-head .btn { white-space: nowrap; }
 .thumbs { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; }
 .thumbs .empty { margin: 0; padding: 18px 0; color: var(--ink-soft); font-size: 13px; }
 .thumb {
@@ -162,6 +164,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   border: 2px solid transparent; border-radius: var(--radius); background: var(--paper);
 }
 .thumb:hover { border-color: var(--line); }
+.thumb.suggested { border-color: #F5C030; border-style: dashed; }
 .thumb.marked { border-color: var(--done); }
 .thumb.active { border-color: var(--marker); }
 .thumb img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--line-soft); }

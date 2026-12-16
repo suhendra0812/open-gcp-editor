@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- **Find on all photos**: looks for the selected GCP's target on every nearby
+  photo that is not marked yet, outlines the photos with a suggestion, and
+  opens them one by one for review. Enter accepts a suggestion and opens the
+  next photo, Esc skips it.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added
