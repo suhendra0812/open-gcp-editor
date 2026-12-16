@@ -65,8 +65,9 @@ pub fn wgs84_to_projection(projection: &str, lon: f64, lat: f64) -> Result<Strin
     json(&p.from_wgs84(lon, lat))
 }
 
-/// Read EXIF GPS and size from the first bytes of an image.
-/// Returns `{gps: {lon, lat, alt} | null, width, height}`.
+/// Read EXIF GPS, size and camera metadata from the first bytes of an image.
+/// Returns `{gps: {lon, lat, alt} | null, width, height, orientation,
+/// camera: {focal_35mm, yaw, pitch, relative_alt}}`.
 #[wasm_bindgen(js_name = readImageInfo)]
 pub fn read_image_info(bytes: &[u8]) -> Result<String, JsError> {
     json(&exif::read_image_info(bytes).map_err(js_err)?)
@@ -116,6 +117,23 @@ pub fn decode_tiff(bytes: &[u8], max_dim: u32) -> Result<Vec<u8>, JsError> {
     out.extend_from_slice(&img.height.to_le_bytes());
     out.extend_from_slice(&img.pixels);
     Ok(out)
+}
+
+/// Where a GCP at WGS84 `lon`/`lat` (elevation `z`, NaN if unknown) should
+/// appear in a photo. `shot_json`: `{lon, lat, alt, width, height, camera}`.
+/// Returns `{x, y, radius, gsd}` in raw pixels, or `null` when the photo lacks
+/// the metadata (see `gcp_core::locate::predict`).
+#[wasm_bindgen(js_name = predictPosition)]
+pub fn predict_position(shot_json: &str, lon: f64, lat: f64, z: f64) -> Result<String, JsError> {
+    let shot: gcp_core::locate::Shot = serde_json::from_str(shot_json).map_err(js_err)?;
+    json(&gcp_core::locate::predict(&shot, lon, lat, Some(z).filter(|z| z.is_finite())))
+}
+
+/// Find checkerboard targets in an RGBA region (see `gcp_core::target`).
+/// Returns `{x, y, score}[]` in region pixels, best first.
+#[wasm_bindgen(js_name = findTargets)]
+pub fn find_targets(rgba: &[u8], width: u32, height: u32, ring_min: f64, ring_max: f64, max: u32) -> Result<String, JsError> {
+    json(&gcp_core::target::find_targets(rgba, width as usize, height as usize, ring_min, ring_max, max as usize))
 }
 
 /// Language of error messages: `"id"` (Indonesian) or anything else (English).

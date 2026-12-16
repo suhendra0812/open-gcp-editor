@@ -8,10 +8,12 @@ pub mod csv;
 pub mod exif;
 pub mod gcp_list;
 pub mod i18n;
+pub mod locate;
 pub mod geo;
 pub mod orientation;
 pub mod projection;
 pub mod raster;
+pub mod target;
 
 use serde::{Deserialize, Serialize};
 

@@ -18,6 +18,7 @@ const state = {
   activeGcp: null,
   activeImage: null,
   tab: 'map',        // 'map' | 'photo'
+  suggestion: null,  // {gcp, image, pick: {x, y, score} | null, area: {x, y, radius} | null}, raw px
 };
 
 const $ = (id) => document.getElementById(id);
@@ -294,7 +295,7 @@ async function addImages(files) {
     try { info = await readInfo(file); } catch (e) { console.warn(file.name, e); }
     state.images.set(file.name, {
       file, url: null, folder: folderOf(file),
-      lon: info.gps?.lon, lat: info.gps?.lat,
+      lon: info.gps?.lon, lat: info.gps?.lat, alt: info.gps?.alt, camera: info.camera,
       width: info.width, height: info.height, orientation: info.orientation,
     });
     if (info.gps) withGps++;
@@ -509,7 +510,7 @@ async function loadWebodmTask() {
     try { info = await readRemoteInfo(url); } catch (e) { console.warn(name, e); }
     state.images.set(name, {
       url, thumb: `${base}/thumbnail/${file}?size=320`,
-      lon: info.gps?.lon, lat: info.gps?.lat,
+      lon: info.gps?.lon, lat: info.gps?.lat, alt: info.gps?.alt, camera: info.camera,
       width: info.width, height: info.height, orientation: info.orientation,
     });
     if (info.gps) withGps++;
@@ -672,6 +673,7 @@ function renderAll() {
   $('images-clear').disabled = !state.images.size;
   $('photo-summary').textContent = state.images.size ? t('photoCount', state.images.size) : '';
   $('remove-mark').disabled = !findObs(state.activeGcp, state.activeImage);
+  $('find-target').disabled = !state.activeGcp || !state.activeImage;
 }
 
 // ---------- tabs: map / photo ----------
@@ -687,6 +689,7 @@ function showTab(tab) {
   }
   $('add-gcp').hidden = !isMap;
   $('remove-mark').hidden = isMap;
+  $('find-target').hidden = isMap;
   if (isMap) map.invalidate();
   else map.setAdding(false);
   updateViewerBar();
@@ -952,6 +955,51 @@ const viewer = (() => {
       ctx.font = `${12 * devicePixelRatio}px system-ui`;
       ctx.fillText(o.gcp, x + r * 1.2, y - r * 1.2);
     }
+    drawSuggestion();
+  }
+
+  // Suggested target (marker yellow, dashed) and the predicted search area.
+  function drawSuggestion() {
+    const sg = currentSuggestion();
+    if (!sg) return;
+    const dpr = devicePixelRatio;
+    const screen = (p) => { const [u, v] = toDisplay(p.x, p.y); return [u * view.s + view.ox, v * view.s + view.oy]; };
+    ctx.save();
+    ctx.setLineDash([6 * dpr, 5 * dpr]);
+    if (sg.area) {
+      const [x, y] = screen(sg.area);
+      ctx.strokeStyle = 'rgba(245, 192, 48, .75)';
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.arc(x, y, sg.area.radius * view.s, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (sg.pick) {
+      const [x, y] = screen(sg.pick);
+      const r = 14 * dpr;
+      ctx.strokeStyle = '#1B2A35';
+      ctx.lineWidth = 5 * dpr;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#F5C030';
+      ctx.lineWidth = 2.5 * dpr;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        ctx.moveTo(x + dx * r * 0.45, y + dy * r * 0.45);
+        ctx.lineTo(x + dx * r * 1.6, y + dy * r * 1.6);
+      }
+      ctx.stroke();
+      ctx.font = `600 ${12 * dpr}px system-ui`;
+      ctx.lineWidth = 3 * dpr;
+      ctx.strokeStyle = '#1B2A35';
+      ctx.strokeText(`${sg.gcp}?`, x + r * 1.2, y - r * 1.2);
+      ctx.fillStyle = '#F5C030';
+      ctx.fillText(`${sg.gcp}?`, x + r * 1.2, y - r * 1.2);
+    }
+    ctx.restore();
   }
 
   const toCanvas = (e) => {
@@ -987,6 +1035,14 @@ const viewer = (() => {
     drag = null;
     if (!wasClick || !state.activeGcp) return;
     const [x, y] = toCanvas(e);
+    const pick = currentSuggestion()?.pick;
+    if (pick) {
+      const [su, sv] = toDisplay(pick.x, pick.y);
+      if (Math.hypot(su * view.s + view.ox - x, sv * view.s + view.oy - y) < 18 * devicePixelRatio) {
+        acceptSuggestion();
+        return;
+      }
+    }
     const u = (x - view.ox) / view.s;
     const v = (y - view.oy) / view.s;
     if (u >= 0 && v >= 0 && u <= size.w && v <= size.h) setMark(...toRaw(u, v));
@@ -997,6 +1053,40 @@ const viewer = (() => {
 
   return {
     draw,
+    toDisplay,
+    toRaw,
+    get loaded() { return !!img; },
+    /** Raw (stored) size of the current photo: [width, height]. */
+    get rawSize() { return [orient.w, orient.h]; },
+    /** Centre the raw point (x, y) with `radius` raw pixels around it in view. */
+    zoomTo(x, y, radius) {
+      if (!img) return;
+      const [u, v] = toDisplay(x, y);
+      const s = Math.min(Math.max(Math.min(canvas.width, canvas.height) / (2 * radius), 0.02), 20);
+      view = { s, ox: canvas.width / 2 - u * s, oy: canvas.height / 2 - v * s };
+      draw();
+    },
+    /** Visible part of the photo in displayed pixels: {x, y, w, h}, or null. */
+    visible() {
+      if (!img) return null;
+      const x0 = Math.max(0, -view.ox / view.s);
+      const y0 = Math.max(0, -view.oy / view.s);
+      const x1 = Math.min(size.w, (canvas.width - view.ox) / view.s);
+      const y1 = Math.min(size.h, (canvas.height - view.oy) / view.s);
+      return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+    },
+    /** RGBA pixels of a rectangle in displayed pixels, clipped to the photo. */
+    pixels(rect) {
+      if (!img) return null;
+      const x = Math.max(0, Math.floor(rect.x));
+      const y = Math.max(0, Math.floor(rect.y));
+      const w = Math.min(size.w, Math.ceil(rect.x + rect.w)) - x;
+      const h = Math.min(size.h, Math.ceil(rect.y + rect.h)) - y;
+      if (w < 16 || h < 16) return null;
+      const g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, -x, -y);
+      return { x, y, w, h, data: g.getImageData(0, 0, w, h).data };
+    },
     clear() { release(); img = null; draw(); },
     /** Upright display orientation in effect for the current photo (1 = none). */
     get orientation() { return img ? orient.o : 1; },
@@ -1044,6 +1134,100 @@ async function openImage(name) {
     await viewer.show(imageUrl(img), img);
   }
   updateViewerBar();
+  if (state.activeGcp && !findObs(state.activeGcp, name)) {
+    try { await suggestTarget(true); } catch (e) { console.warn('target search', e); }
+  }
+}
+
+// ---------- target suggestions ----------
+
+const SEARCH_MAX_PIXELS = 6e6; // bigger visible areas are too slow to scan; zoom in first
+const MAX_SEARCH_RADIUS = 1500; // raw px around the predicted position
+
+/** The suggestion for the photo and GCP on screen, unless it is already marked. */
+function currentSuggestion() {
+  const s = state.suggestion;
+  return s && s.image === state.activeImage && s.gcp === state.activeGcp && !findObs(s.gcp, s.image) ? s : null;
+}
+
+/** Where the active GCP should be on the active photo, from GPS, height, heading and lens. */
+function predictActive() {
+  const i = state.gcps.findIndex((g) => g.name === state.activeGcp);
+  const img = state.images.get(state.activeImage);
+  const lonLat = state.gcpLonLat[i];
+  if (i < 0 || !img || !lonLat || img.lon === undefined || !img.camera) return null;
+  const [width, height] = viewer.rawSize;
+  const shot = { lon: img.lon, lat: img.lat, alt: img.alt ?? null, width, height, camera: img.camera };
+  return call(core.predictPosition, JSON.stringify(shot), lonLat[0], lonLat[1], state.gcps[i].z ?? NaN);
+}
+
+/**
+ * Look for a checkerboard target and suggest it. `auto` (a photo was just
+ * opened): search around the predicted position only. Otherwise (Find
+ * target): search the visible area when zoomed in, else the predicted area.
+ */
+async function suggestTarget(auto) {
+  const { activeGcp: gcp, activeImage: image } = state;
+  state.suggestion = null;
+  if (!gcp || !image || !viewer.loaded || findObs(gcp, image)) { viewer.draw(); return; }
+
+  const p = predictActive();
+  const area = p && { x: p.x, y: p.y, radius: Math.min(p.radius, MAX_SEARCH_RADIUS) };
+  const around = area && (() => {
+    const [u, v] = viewer.toDisplay(area.x, area.y);
+    return { x: u - area.radius, y: v - area.radius, w: 2 * area.radius, h: 2 * area.radius };
+  })();
+  const shown = viewer.visible();
+  let rect;
+  if (auto) rect = around;
+  else rect = shown && shown.w * shown.h <= SEARCH_MAX_PIXELS ? shown : around;
+  if (!rect) {
+    setStatus(() => (auto ? t('noEstimate', gcp) : t('zoomInToFind')));
+    viewer.draw();
+    return;
+  }
+  const px = viewer.pixels(rect);
+  if (!px) {
+    setStatus(() => t('outsidePhoto', gcp));
+    viewer.draw();
+    return;
+  }
+
+  // Checker quadrants of 60 cm–1 m targets, when the scale is known.
+  const [ringMin, ringMax] = p ? [0.08 / p.gsd, 0.5 / p.gsd] : [3, 80];
+  const found = call(core.findTargets, px.data, px.w, px.h, ringMin, ringMax, 5);
+  if (state.activeImage !== image || state.activeGcp !== gcp) return;
+
+  const candidates = found.map((c) => {
+    const [x, y] = viewer.toRaw(px.x + c.x, px.y + c.y);
+    return { x, y, score: c.score, contrast: c.contrast };
+  });
+  // The crispest, highest-contrast checker wins; being near the estimate only
+  // breaks near-ties, since drone GPS can put the estimate metres off.
+  const strength = (c) => c.score * c.contrast;
+  const weight = (c) => strength(c) * (p ? 0.85 + 0.15 * Math.exp(-2 * ((c.x - p.x) ** 2 + (c.y - p.y) ** 2) / area.radius ** 2) : 1);
+  const pick = candidates.reduce((a, b) => (a && weight(a) >= weight(b) ? a : b), null);
+  state.suggestion = { gcp, image, pick, area };
+
+  const searchedAround = rect === around;
+  if (pick) {
+    if (searchedAround) viewer.zoomTo(pick.x, pick.y, p ? Math.max(40, 1.5 / p.gsd) : 120);
+    setStatus(() => t('suggested', gcp, Math.round(pick.score * 100)));
+  } else if (searchedAround) {
+    viewer.zoomTo(area.x, area.y, area.radius * 1.15);
+    setStatus(() => t('noTargetNear', gcp));
+  } else {
+    setStatus(() => t('noTargetVisible'));
+  }
+  viewer.draw();
+}
+
+function acceptSuggestion() {
+  const sg = currentSuggestion();
+  if (!sg?.pick) return false;
+  setMark(sg.pick.x, sg.pick.y);
+  setStatus(() => t('accepted', sg.gcp));
+  return true;
 }
 
 // ---------- wiring ----------
@@ -1065,6 +1249,15 @@ $('projection').addEventListener('change', guard(changeProjection));
 $('radius').addEventListener('change', guard(renderAll));
 $('export').addEventListener('click', guard(exportList));
 $('remove-mark').addEventListener('click', guard(removeMark));
+$('find-target').addEventListener('click', guard(() => suggestTarget(false)));
+document.addEventListener('keydown', guard(async (e) => {
+  if (state.tab !== 'photo' || document.querySelector('dialog[open]')) return;
+  if (e.target instanceof Element && e.target.closest('input, select, textarea')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Enter' && acceptSuggestion()) e.preventDefault();
+  else if (e.key === 'Escape' && currentSuggestion()) { state.suggestion = null; viewer.draw(); }
+  else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); await suggestTarget(false); }
+}));
 $('tab-map').addEventListener('click', () => showTab('map'));
 $('tab-photo').addEventListener('click', () => showTab('photo'));
 $('add-gcp').addEventListener('click', () => map.setAdding(!map.adding));

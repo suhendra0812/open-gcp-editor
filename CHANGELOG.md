@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- Target suggestions: opening a photo for an unmarked GCP estimates where the
+  GCP should be (GPS, height above take-off, gimbal heading and pitch, focal
+  length from EXIF/DJI XMP), finds the checkerboard target there with a
+  checker-corner detector, zooms to it and suggests its centre. Enter or a
+  click accepts it, Esc dismisses it. **Find target** (F) searches the visible
+  area for photos without that metadata.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added
