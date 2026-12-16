@@ -1,6 +1,7 @@
 // Open GCP Editor UI. All parsing, projection and EXIF logic lives in the
 // Rust core (./pkg, built by scripts/build-plugin.*); this file is only UI.
 import init, * as core from './pkg/gcp_wasm.js';
+import { t, applyStatic, setLanguage, language, LANGUAGES } from './i18n.js';
 
 const EXIF_BYTES = 512 * 1024; // EXIF sits at the start of a JPEG
 const MAX_THUMBS = 40;
@@ -20,8 +21,13 @@ const state = {
 const $ = (id) => document.getElementById(id);
 const call = (fn, ...args) => JSON.parse(fn(...args));
 
+// A status is a string (e.g. an error from the core) or a function returning
+// text, so it can be shown again in another language.
+let lastStatus = { msg: () => t('startHint'), isError: false };
+
 function setStatus(msg, isError = false) {
-  $('status').textContent = msg;
+  lastStatus = { msg, isError };
+  $('status').textContent = typeof msg === 'function' ? msg() : msg;
   $('status').classList.toggle('error', isError);
 }
 
@@ -46,7 +52,7 @@ function restore() {
     $('projection').value = saved.projection ?? '';
     setGcps(saved.gcps ?? [], saved.projection ?? '');
     map.fit();
-    if (state.gcps.length) setStatus(`Sesi sebelumnya dipulihkan: ${state.gcps.length} GCP, ${state.observations.length} tanda. Pilih ulang foto untuk melanjutkan.`);
+    if (state.gcps.length) setStatus(() => t('restored', state.gcps.length, state.observations.length));
   } catch (e) {
     console.warn('Cannot restore session', e);
   }
@@ -71,17 +77,16 @@ function setGcps(gcps, projection) {
 
 const csv = { text: '', table: null, mapping: null, gcps: null };
 const PREVIEW_ROWS = 8;
-const DELIMITER_LABEL = { comma: 'koma', semicolon: 'titik koma', tab: 'tab', whitespace: 'spasi' };
 const ROLES = {
-  name: { label: 'Nama', none: '(otomatis: GCP1, GCP2, …)' },
-  x: { label: 'X', none: '— pilih kolom —' },
-  y: { label: 'Y', none: '— pilih kolom —' },
-  z: { label: 'Z', none: '(tidak ada, isi 0)' },
+  name: { label: () => t('roleName'), none: () => t('roleNameNone') },
+  x: { label: () => 'X', none: () => t('roleChoose') },
+  y: { label: () => 'Y', none: () => t('roleChoose') },
+  z: { label: () => 'Z', none: () => t('roleZNone') },
 };
 
 async function loadGcpFile(file) {
   csv.text = await file.text();
-  $('csv-title').textContent = `Import koordinat GCP — ${file.name}`;
+  $('csv-title').textContent = t('csvTitle', file.name);
   $('csv-delimiter').value = '';
   $('csv-projection').value = $('projection').value;
   readCsv({ delimiter: null, has_header: null });
@@ -92,11 +97,11 @@ async function loadGcpFile(file) {
 function readCsv(options) {
   csv.table = call(core.readCsvTable, csv.text, JSON.stringify(options));
   csv.mapping = { ...csv.table.guess };
-  $('csv-delimiter').options[0].textContent = `Otomatis (${DELIMITER_LABEL[csv.table.delimiter]})`;
+  $('csv-delimiter').options[0].textContent = t('automaticWith', t('delimiterName')[csv.table.delimiter]);
   $('csv-header').checked = csv.table.has_header;
   for (const [role, { none }] of Object.entries(ROLES)) {
     const select = $(`map-${role}`);
-    select.replaceChildren(new Option(none, ''),
+    select.replaceChildren(new Option(none(), ''),
       ...csv.table.columns.map((col, i) => new Option(`${i + 1}. ${col}`, String(i))));
     select.value = csv.mapping[role] ?? '';
   }
@@ -113,14 +118,14 @@ function renderCsvTable() {
       el.classList.add('mapped');
       const tag = document.createElement('span');
       tag.className = 'role';
-      tag.textContent = ROLES[role].label;
+      tag.textContent = ROLES[role].label();
       el.append(tag);
     }
     el.append(text);
     return el;
   };
   const head = document.createElement('tr');
-  head.append(th('Baris', null, 'line'), ...columns.map((c, i) => th(c, roleOf(i))));
+  head.append(th(t('line'), null, 'line'), ...columns.map((c, i) => th(c, roleOf(i))));
   const body = rows.slice(0, PREVIEW_ROWS).map((row, r) => {
     const tr = document.createElement('tr');
     const cells = [String(line_numbers[r]), ...columns.map((_, i) => row[i] ?? '')];
@@ -134,8 +139,7 @@ function renderCsvTable() {
     return tr;
   });
   $('csv-preview').replaceChildren(head, ...body);
-  $('csv-more').textContent = rows.length > PREVIEW_ROWS
-    ? `Menampilkan ${PREVIEW_ROWS} dari ${rows.length} baris data.` : `${rows.length} baris data.`;
+  $('csv-more').textContent = t('previewRows', Math.min(PREVIEW_ROWS, rows.length), rows.length);
 }
 
 /** Sanity checks that catch swapped columns or a wrong projection.
@@ -145,14 +149,14 @@ function csvWarnings(gcps, lonLat) {
   const bad = lonLat.findIndex(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90);
   if (bad >= 0) {
     const g = gcps[bad];
-    throw new Error(`${g.name} (X ${g.x}, Y ${g.y}) tidak bisa dikonversi ke lintang/bujur yang valid. Kolom X/Y mungkin tertukar atau proyeksinya salah.`);
+    throw new Error(t('badLonLat', g.name, g.x, g.y));
   }
   const [lon0, lat0] = lonLat[0];
   const spread = call(core.rankImages, lon0, lat0,
     JSON.stringify(lonLat.map(([lon, lat], i) => ({ name: gcps[i].name, lon, lat }))), Number.MAX_VALUE);
   const far = spread[spread.length - 1];
   if (far.distance_m > 50_000) {
-    warnings.push(`${far.name} berjarak ${(far.distance_m / 1000).toFixed(0)} km dari ${gcps[0].name}. Periksa kolom X/Y dan proyeksi.`);
+    warnings.push(t('farGcp', far.name, (far.distance_m / 1000).toFixed(0), gcps[0].name));
   }
   return warnings;
 }
@@ -164,19 +168,19 @@ function updateCsvPreview() {
   csv.gcps = null;
   try {
     const gcps = call(core.gcpsFromTable, JSON.stringify(csv.table), JSON.stringify(csv.mapping));
-    if (!projection) throw new Error('Isi proyeksi sistem koordinat file (mis. EPSG:32748).');
+    if (!projection) throw new Error(t('needProjection'));
     core.checkProjection(projection);
     const lonLat = call(core.gcpsToWgs84, projection, JSON.stringify(gcps));
     const warnings = csvWarnings(gcps, lonLat);
     const [lon, lat] = lonLat[0];
     const g = gcps[0];
     result.className = 'csv-result';
-    result.replaceChildren(`${gcps.length} GCP siap diimpor. Contoh: ${g.name} (X ${g.x}, Y ${g.y}, Z ${g.z}) → lintang ${lat.toFixed(6)}, bujur ${lon.toFixed(6)} `);
+    result.replaceChildren(t('csvReady', gcps.length, g, lat.toFixed(6), lon.toFixed(6)));
     const a = document.createElement('a');
     a.href = `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=17/${lat.toFixed(6)}/${lon.toFixed(6)}`;
     a.target = '_blank';
     a.rel = 'noopener';
-    a.textContent = '(lihat di peta)';
+    a.textContent = t('viewOnMap');
     result.append(a);
     for (const w of warnings) {
       const span = document.createElement('span');
@@ -202,8 +206,8 @@ function importCsv() {
   const dropped = before - state.observations.length;
   setGcps(csv.gcps, projection);
   map.fit();
-  setStatus(`${csv.gcps.length} GCP diimpor (${projection}).` +
-    (dropped ? ` ${dropped} tanda untuk GCP yang tidak ada lagi dihapus.` : ''));
+  const count = csv.gcps.length;
+  setStatus(() => t('imported', count, projection) + (dropped ? t('droppedMarks', dropped) : ''));
 }
 
 function csvGuard(fn) {
@@ -236,14 +240,14 @@ async function loadGcpList(file) {
   state.observations = list.observations;
   setGcps(list.gcps, list.projection);
   map.fit();
-  setStatus(`gcp_list.txt dibuka: ${list.gcps.length} GCP, ${list.observations.length} tanda.`);
+  setStatus(() => t('listOpened', list.gcps.length, list.observations.length));
 }
 
 function changeProjection() {
   const projection = $('projection').value.trim();
   if (!projection) return;
   setGcps(state.gcps, projection);
-  setStatus(`Proyeksi diatur ke ${projection}.`);
+  setStatus(() => t('projectionSet', projection));
 }
 
 // ---------- images ----------
@@ -259,7 +263,7 @@ async function readInfo(file) {
 
 const IMAGE_FILE = /\.(jpe?g|tiff?|png)$/i;
 
-/** Folder of a file picked with "Tambah folder" (empty for single files). */
+/** Folder of a file picked with "Add folder" (empty for single files). */
 const folderOf = (file) => (file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
 
 /**
@@ -271,7 +275,7 @@ async function addImages(files) {
   const images = files.filter((f) => IMAGE_FILE.test(f.name));
   const others = files.length - images.length;
   if (!images.length) {
-    throw new Error(`Tidak ada foto (JPG/TIFF/PNG) di pilihan ini${others ? ` (${others} file lain dilewati)` : ''}.`);
+    throw new Error(t('noPhotos', others));
   }
 
   const fresh = [];
@@ -292,18 +296,18 @@ async function addImages(files) {
       width: info.width, height: info.height, orientation: info.orientation,
     });
     if (info.gps) withGps++;
-    if (++done % 25 === 0) setStatus(`Membaca EXIF ${done}/${fresh.length}…`);
+    if (++done % 25 === 0) setStatus(t('readingExif', done, fresh.length));
   });
 
-  const folders = new Set(fresh.map(folderOf).filter(Boolean));
-  const parts = [`${fresh.length} foto ditambahkan${folders.size ? ` dari ${folders.size} folder` : ''} (${withGps} ber-GPS)`];
-  parts.push(`total ${state.images.size} foto`);
-  if (duplicates.length) {
-    const shown = duplicates.slice(0, 3).join(', ') + (duplicates.length > 3 ? ', …' : '');
-    parts.push(`${duplicates.length} dilewati karena namanya sudah ada (${shown})`);
-  }
-  if (others) parts.push(`${others} file bukan foto dilewati`);
-  setStatus(parts.join(' · ') + '.', duplicates.length > 0 && fresh.length === 0);
+  const folders = new Set(fresh.map(folderOf).filter(Boolean)).size;
+  const total = state.images.size;
+  const shown = duplicates.slice(0, 3).join(', ') + (duplicates.length > 3 ? ', …' : '');
+  setStatus(() => [
+    t('added', fresh.length, folders, withGps),
+    t('total', total),
+    ...(duplicates.length ? [t('duplicates', duplicates.length, shown)] : []),
+    ...(others ? [t('notPhotos', others)] : []),
+  ].join('; ') + '.', duplicates.length > 0 && fresh.length === 0);
   renderAll();
   map.fit();
 }
@@ -312,7 +316,7 @@ function clearAllImages() {
   const n = state.images.size;
   clearImages();
   renderAll();
-  setStatus(`${n} foto dihapus dari daftar. Tanda yang sudah dibuat tetap tersimpan.`);
+  setStatus(() => t('cleared', n));
 }
 
 /** Full-resolution URL: a server URL for WebODM images, an object URL for local files. */
@@ -331,7 +335,7 @@ const TIFF_THUMB_SIZE = 320;
 async function imageBytes(img) {
   if (img.file) return new Uint8Array(await img.file.arrayBuffer());
   const res = await fetch(img.url, { credentials: 'same-origin' });
-  if (!res.ok) throw new Error(`Foto tidak bisa diunduh (${res.status}).`);
+  if (!res.ok) throw new Error(t('downloadFailed', res.status));
   return new Uint8Array(await res.arrayBuffer());
 }
 
@@ -387,12 +391,11 @@ function clearImages() {
 // ---------- WebODM: use the images of a project's task ----------
 
 const WEBODM_PLUGIN_API = '/api/plugins/open-gcp-editor';
-const TASK_STATUS = { 10: 'antre', 20: 'diproses', 30: 'gagal', 40: 'selesai', 50: 'dibatalkan' };
 const webodm = { tasks: [] };
 
 class HttpError extends Error {
   constructor(res, url, detail) {
-    super(`WebODM menjawab ${res.status} untuk ${url}${detail ? `: ${detail}` : ''}`);
+    super(`${t('webodmAnswered', res.status, url)}${detail ? `: ${detail}` : ''}`);
     this.status = res.status;
     this.isJson = (res.headers.get('Content-Type') ?? '').includes('json');
     this.detail = detail;
@@ -417,11 +420,10 @@ async function getTaskImages(tid) {
     if (e instanceof HttpError && e.status === 404 && !e.isJson) {
       // Django's own 404 page: the router has no such endpoint, i.e. WebODM
       // still runs an older copy of the plugin's Python code.
-      throw new Error('Endpoint plugin untuk daftar foto belum aktif di server. Restart WebODM setelah memasang '
-        + 'atau memperbarui plugin ini (WebODM installer: tutup lalu buka lagi aplikasinya; Docker: ./webodm.sh restart).');
+      throw new Error(t('endpointInactive'));
     }
-    if (e instanceof HttpError && e.status === 404) throw new Error('Task tidak ditemukan di WebODM.');
-    if (e instanceof HttpError && e.status === 403) throw new Error('Anda tidak punya akses ke project task ini.');
+    if (e instanceof HttpError && e.status === 404) throw new Error(t('taskNotFound'));
+    if (e instanceof HttpError && e.status === 403) throw new Error(t('noTaskAccess'));
     throw e;
   }
 }
@@ -438,10 +440,10 @@ async function detectWebodm() {
 
 async function openWebodmDialog() {
   const projects = await getJson('/api/projects/?ordering=-created_at');
-  if (!projects.length) throw new Error('Belum ada project di WebODM.');
+  if (!projects.length) throw new Error(t('noProjects'));
   $('webodm-project').replaceChildren(...projects.map((p) => new Option(p.name, p.id)));
   $('webodm-error').hidden = true;
-  $('webodm-info').textContent = 'Foto diambil langsung dari server WebODM, tanpa unggah ulang. Posisi GPS dibaca dari bagian awal tiap file.';
+  $('webodm-info').textContent = t('webodmInfo');
   $('webodm-dialog').showModal();
   await loadWebodmTasks();
 }
@@ -449,13 +451,13 @@ async function openWebodmDialog() {
 async function loadWebodmTasks() {
   const pid = $('webodm-project').value;
   $('webodm-load').disabled = true;
-  $('webodm-task').replaceChildren(new Option('Memuat…', ''));
+  $('webodm-task').replaceChildren(new Option(t('loading'), ''));
   webodm.tasks = await getJson(`/api/projects/${encodeURIComponent(pid)}/tasks/?ordering=-created_at`);
   const tasks = webodm.tasks.filter((t) => t.images_count > 0);
   $('webodm-task').replaceChildren(...(tasks.length
-    ? tasks.map((t) => new Option(
-      `${t.name || 'Task tanpa nama'} — ${t.images_count} foto${TASK_STATUS[t.status] ? ` (${TASK_STATUS[t.status]})` : ''}`, t.id))
-    : [new Option('Tidak ada task berisi foto', '')]));
+    ? tasks.map((task) => new Option(
+      t('taskOption', task.name || t('unnamedTask'), task.images_count, t('taskStatus')[task.status]), task.id))
+    : [new Option(t('noTasks'), '')]));
   $('webodm-load').disabled = !tasks.length;
 }
 
@@ -484,13 +486,13 @@ async function loadWebodmTask() {
   const pid = $('webodm-project').value;
   const tid = $('webodm-task').value;
   const task = webodm.tasks.find((t) => String(t.id) === tid);
-  const label = task?.name || 'Task tanpa nama';
+  const label = task?.name || t('unnamedTask');
   $('webodm-dialog').close();
-  setStatus(`Mengambil daftar foto task "${label}"…`);
+  setStatus(() => t('fetchingList', label));
 
   const { images } = await getTaskImages(tid);
   if (!images.length) {
-    throw new Error(`Foto asli task "${label}" tidak ada di server WebODM (misalnya task hasil impor).`);
+    throw new Error(t('noOriginals', label));
   }
 
   clearImages();
@@ -508,10 +510,10 @@ async function loadWebodmTask() {
       width: info.width, height: info.height, orientation: info.orientation,
     });
     if (info.gps) withGps++;
-    if (++done % 10 === 0) setStatus(`Membaca EXIF dari WebODM ${done}/${images.length}…`);
+    if (++done % 10 === 0) setStatus(t('readingWebodm', done, images.length));
   });
 
-  setStatus(`${images.length} foto dari task "${label}" dimuat, ${withGps} punya posisi GPS.`);
+  setStatus(() => t('webodmLoaded', images.length, label, withGps));
   renderAll();
   map.fit();
 }
@@ -576,33 +578,56 @@ function exportList() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   const perGcp = new Set(state.observations.map((o) => o.gcp)).size;
-  setStatus(`gcp_list.txt diekspor: ${state.observations.length} tanda pada ${perGcp} GCP. ODM menyarankan tiap GCP ditandai di minimal 3 foto.`);
+  const marks = state.observations.length;
+  setStatus(() => t('exported', marks, perGcp));
 }
 
 // ---------- rendering ----------
 
+const MARKS_NEEDED = 3; // ODM recommends each GCP on at least three photos
+
 function renderGcps() {
   const ul = $('gcp-list');
+  let done = 0;
   ul.replaceChildren(...state.gcps.map((g) => {
     const li = document.createElement('li');
     const n = state.observations.filter((o) => o.gcp === g.name).length;
-    li.innerHTML = `<span></span><span class="count">${n}</span>`;
-    li.firstChild.textContent = g.name;
+    if (n >= MARKS_NEEDED) done++;
+    const target = document.createElement('span');
+    target.className = 'target';
+    target.classList.toggle('done', n >= MARKS_NEEDED);
+    target.style.setProperty('--n', Math.min(n, MARKS_NEEDED));
+    const name = document.createElement('span');
+    name.className = 'gcp-name';
+    name.textContent = g.name;
+    const count = document.createElement('span');
+    count.className = 'gcp-count';
+    count.textContent = t('marksOf', n);
+    li.append(target, name, count);
     li.title = `${g.x}, ${g.y}, ${g.z}`;
     li.classList.toggle('active', g.name === state.activeGcp);
     li.onclick = () => { state.activeGcp = g.name; renderAll(); map.panToActive(); };
     li.ondblclick = () => openGcpDialog(g, false);
     return li;
   }));
-  if (!state.gcps.length) ul.innerHTML = '<li class="empty">Belum ada GCP</li>';
+  if (!state.gcps.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = t('noGcps');
+    ul.replaceChildren(li);
+  }
+  $('gcp-summary').textContent = state.gcps.length ? t('gcpSummary', done, state.gcps.length) : '';
 }
 
 function renderThumbs() {
   const box = $('thumbs');
   const ranked = rankedImages().slice(0, MAX_THUMBS);
-  $('images-title').textContent = state.activeGcp ? `Foto terdekat ke ${state.activeGcp}` : 'Foto terdekat';
+  $('images-title').textContent = state.activeGcp ? t('nearestTo', state.activeGcp) : t('nearest');
   if (!ranked.length) {
-    box.innerHTML = `<p class="empty">${state.images.size ? 'Tidak ada foto dalam radius.' : 'Belum ada foto.'}</p>`;
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = state.images.size ? t('noneInRadius') : t('noPhotosYet');
+    box.replaceChildren(p);
     return;
   }
   box.replaceChildren(...ranked.map(({ name, distance_m }) => {
@@ -635,6 +660,7 @@ function renderAll() {
   updateViewerBar();
   $('export').disabled = !state.observations.length;
   $('images-clear').disabled = !state.images.size;
+  $('photo-summary').textContent = state.images.size ? t('photoCount', state.images.size) : '';
   $('remove-mark').disabled = !findObs(state.activeGcp, state.activeImage);
 }
 
@@ -659,17 +685,14 @@ function showTab(tab) {
 function updateViewerBar() {
   if (state.tab === 'map') {
     const withGps = [...state.images.values()].filter((i) => i.lon !== undefined).length;
-    $('viewer-title').textContent = map.adding
-      ? 'Klik lokasi di peta untuk menempatkan GCP baru (Esc: batal)'
-      : `${state.gcps.length} GCP · ${withGps} foto ber-GPS`;
-    $('hint').textContent = 'Klik GCP: pilih · Klik GCP terpilih atau klik dua kali di daftar: edit · Klik titik foto: buka foto';
+    $('viewer-title').textContent = map.adding ? t('mapAdding') : t('mapSummary', state.gcps.length, withGps);
+    $('hint').textContent = t('mapHint');
   } else {
-    const rotated = state.activeImage && viewer.orientation !== 1
-      ? ` (ditampilkan tegak, orientasi EXIF ${viewer.orientation})` : '';
+    const rotated = state.activeImage && viewer.orientation !== 1 ? t('rotated', viewer.orientation) : '';
     $('viewer-title').textContent = state.activeImage
-      ? `${state.activeImage}${rotated} — klik untuk menandai ${state.activeGcp ?? '(pilih GCP)'}`
-      : 'Pilih foto dari daftar atau dari peta';
-    $('hint').textContent = 'Scroll: zoom · Seret: geser · Klik: tandai posisi GCP · Klik dua kali: pas layar';
+      ? t('photoTitle', state.activeImage, rotated, state.activeGcp)
+      : t('pickPhoto');
+    $('hint').textContent = t('photoHint');
   }
 }
 
@@ -685,15 +708,14 @@ function nextGcpName() {
 
 function openGcpDialog(gcp, isNew) {
   editingGcp = isNew ? null : gcp.name;
-  $('gcp-dialog-title').textContent = isNew ? 'GCP baru' : `Edit ${gcp.name}`;
+  $('gcp-dialog-title').textContent = isNew ? t('newGcp') : t('editGcp', gcp.name);
   $('gcp-name').value = gcp.name;
   $('gcp-x').value = gcp.x;
   $('gcp-y').value = gcp.y;
   $('gcp-z').value = gcp.z;
   $('gcp-delete').hidden = isNew;
   const n = state.observations.filter((o) => o.gcp === gcp.name).length;
-  $('gcp-info').textContent = `Koordinat dalam ${state.projection}.` +
-    (isNew ? ' X/Y diambil dari titik yang diklik; ganti dengan hasil survei bila ada.' : ` Ditandai di ${n} foto.`);
+  $('gcp-info').textContent = t('gcpInfo', state.projection) + (isNew ? t('gcpInfoNew') : t('gcpInfoMarks', n));
   $('gcp-error').hidden = true;
   $('gcp-dialog').showModal();
   $('gcp-name').select();
@@ -701,7 +723,7 @@ function openGcpDialog(gcp, isNew) {
 
 function addGcpAt(lat, lon) {
   if (!state.projection) {
-    throw new Error('Isi kolom Proyeksi dulu: koordinat GCP baru disimpan dalam sistem koordinat itu.');
+    throw new Error(t('needProjectionFirst'));
   }
   const [x, y] = call(core.wgs84ToProjection, state.projection, lon, lat);
   const geographic = Math.abs(x) <= 180 && Math.abs(y) <= 90;
@@ -712,12 +734,12 @@ function addGcpAt(lat, lon) {
 function saveGcp() {
   const name = $('gcp-name').value.trim().split(/\s+/).join('_');
   const [x, y, z] = ['gcp-x', 'gcp-y', 'gcp-z'].map((id) => Number($(id).value));
-  if (!name) throw new Error('Nama GCP wajib diisi.');
+  if (!name) throw new Error(t('nameRequired'));
   if (![x, y, z].every(Number.isFinite) || $('gcp-x').value === '' || $('gcp-y').value === '') {
-    throw new Error('X, Y dan Z harus berupa angka.');
+    throw new Error(t('xyzNumbers'));
   }
   if (state.gcps.some((g) => g.name === name && g.name !== editingGcp)) {
-    throw new Error(`Nama ${name} sudah dipakai GCP lain.`);
+    throw new Error(t('nameTaken', name));
   }
   const gcp = { name, x, y, z };
   let gcps;
@@ -728,18 +750,18 @@ function saveGcp() {
     for (const o of state.observations) if (o.gcp === editingGcp) o.gcp = name;
   }
   if (editingGcp === null || state.activeGcp === editingGcp) state.activeGcp = name;
-  const verb = editingGcp === null ? 'ditambahkan' : 'disimpan';
+  const key = editingGcp === null ? 'gcpAdded' : 'gcpSaved';
   setGcps(gcps, state.projection);
-  setStatus(`${name} ${verb}.`);
+  setStatus(() => t(key, name));
 }
 
 function deleteGcp() {
   const name = editingGcp;
   const n = state.observations.filter((o) => o.gcp === name).length;
-  if (!confirm(`Hapus ${name}${n ? ` beserta ${n} tanda di foto` : ''}?`)) return false;
+  if (!confirm(t('confirmDelete', name, n))) return false;
   state.observations = state.observations.filter((o) => o.gcp !== name);
   setGcps(state.gcps.filter((g) => g.name !== name), state.projection);
-  setStatus(`${name} dihapus.`);
+  setStatus(() => t('gcpDeleted', name));
   return true;
 }
 
@@ -759,28 +781,34 @@ $('gcp-delete').addEventListener('click', () => { if (deleteGcp()) $('gcp-dialog
 // ---------- map: GCPs, image positions, click to add ----------
 
 const map = (() => {
-  const COLOR = { none: '#e8590c', few: '#f2b705', ok: '#1e8e3e', near: '#1769aa', image: '#7b8794' };
+  const COLOR = { none: '#e8590c', few: '#f5c030', ok: '#2f8f4e', near: '#0f6e6b', image: '#7b8794' };
   const m = L.map($('map'), { maxZoom: 22 }).setView([-2.5, 118], 5);
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 22, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   });
   const imagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom: 22, maxNativeZoom: 19, attribution: 'Citra &copy; Esri',
+    maxZoom: 22, maxNativeZoom: 19, attribution: '&copy; Esri',
   });
   osm.addTo(m);
-  L.control.layers({ OpenStreetMap: osm, 'Citra satelit (Esri)': imagery }, null, { position: 'topright' }).addTo(m);
   L.control.scale({ imperial: false }).addTo(m);
 
+  // Basemap names and the legend are text: rebuilt when the language changes.
+  let layers = null;
+  const legendBox = L.DomUtil.create('div', 'map-legend');
   const legend = L.control({ position: 'bottomleft' });
-  legend.onAdd = () => {
-    const div = L.DomUtil.create('div', 'map-legend');
-    div.innerHTML = [
-      [COLOR.none, 'GCP belum ditandai'], [COLOR.few, 'GCP di 1–2 foto'], [COLOR.ok, 'GCP di ≥ 3 foto'],
-      [COLOR.near, 'Foto dalam radius'], [COLOR.image, 'Foto lain'],
-    ].map(([c, t]) => `<i style="background:${c}"></i>${t}`).join('<br>');
-    return div;
-  };
+  legend.onAdd = () => legendBox;
   legend.addTo(m);
+
+  function relabel() {
+    layers?.remove();
+    layers = L.control.layers({ [t('basemapStreets')]: osm, [t('basemapImagery')]: imagery }, null, { position: 'topright' }).addTo(m);
+    legendBox.replaceChildren(...[COLOR.none, COLOR.few, COLOR.ok, COLOR.near, COLOR.image].flatMap((c, i) => {
+      const dot = document.createElement('i');
+      dot.style.background = c;
+      return [...(i ? [document.createElement('br')] : []), dot, t('legend')[i]];
+    }));
+  }
+  relabel();
 
   const imageLayer = L.layerGroup().addTo(m);
   const gcpLayer = L.layerGroup().addTo(m);
@@ -822,7 +850,7 @@ const map = (() => {
         }).addTo(gcpLayer);
       }
       L.circleMarker(latLng, {
-        radius: active ? 9 : 7, weight: active ? 3 : 2, color: active ? '#111' : '#fff', fillOpacity: 1,
+        radius: active ? 9 : 7, weight: active ? 3 : 2, color: active ? '#1b2a35' : '#fff', fillOpacity: 1,
         fillColor: n === 0 ? COLOR.none : n < 3 ? COLOR.few : COLOR.ok,
       })
         .bindTooltip(g.name, { permanent: true, direction: 'right', offset: [8, 0], className: 'gcp-label' })
@@ -852,7 +880,7 @@ const map = (() => {
   }
 
   return {
-    draw, fit, panToActive, setAdding,
+    draw, fit, panToActive, setAdding, relabel,
     get adding() { return adding; },
     invalidate: () => m.invalidateSize(),
   };
@@ -996,11 +1024,12 @@ async function openImage(name) {
   renderAll();
   const img = state.images.get(name);
   if (isTiff(name)) {
-    setStatus(`Membuka TIFF ${name}…`);
+    setStatus(() => t('openingTiff', name));
     const bitmap = await createImageBitmap(await decodeTiff(img, 0));
     if (state.activeImage !== name) return; // another photo was opened meanwhile
     await viewer.show(bitmap, { ...img, decoded: true });
-    setStatus(`${name}: ${bitmap.width} × ${bitmap.height} piksel (TIFF).`);
+    const { width, height } = bitmap;
+    setStatus(() => t('tiffOpened', name, width, height));
   } else {
     await viewer.show(imageUrl(img), img);
   }
@@ -1010,6 +1039,7 @@ async function openImage(name) {
 // ---------- wiring ----------
 
 await init({ module_or_path: new URL('./pkg/gcp_wasm_bg.wasm', import.meta.url) });
+core.setLanguage(language());
 
 const onFile = (id, fn) => $(id).addEventListener('change', guard(async (e) => {
   const files = [...e.target.files];
@@ -1029,6 +1059,25 @@ $('tab-map').addEventListener('click', () => showTab('map'));
 $('tab-photo').addEventListener('click', () => showTab('photo'));
 $('add-gcp').addEventListener('click', () => map.setAdding(!map.adding));
 
+// ---------- language ----------
+
+$('lang').replaceChildren(...Object.entries(LANGUAGES).map(([code, label]) => {
+  const option = new Option(code.toUpperCase(), code);
+  option.title = label;
+  return option;
+}));
+$('lang').value = language();
+$('lang').addEventListener('change', (e) => {
+  setLanguage(e.target.value);
+  core.setLanguage(language());
+  map.relabel();
+  renderAll();
+  // Repeat the last status in the new language when it came from the UI.
+  if (typeof lastStatus.msg === 'function') setStatus(lastStatus.msg, lastStatus.isError);
+});
+
+applyStatic();
+setStatus(lastStatus.msg);
 restore();
 showTab('map');
 renderAll();

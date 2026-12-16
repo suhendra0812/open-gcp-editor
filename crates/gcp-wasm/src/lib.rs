@@ -117,3 +117,9 @@ pub fn decode_tiff(bytes: &[u8], max_dim: u32) -> Result<Vec<u8>, JsError> {
     out.extend_from_slice(&img.pixels);
     Ok(out)
 }
+
+/// Language of error messages: `"id"` (Indonesian) or anything else (English).
+#[wasm_bindgen(js_name = setLanguage)]
+pub fn set_language(code: &str) {
+    gcp_core::i18n::set_language(gcp_core::i18n::Language::from_code(code));
+}

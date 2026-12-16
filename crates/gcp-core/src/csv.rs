@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{err, Error, Gcp};
+use crate::{err, tr, Error, Gcp};
 
 const NAME: &[&str] = &["name", "label", "id", "point", "gcp", "nama", "titik", "kode"];
 const X: &[&str] = &["x", "e", "easting", "east", "lon", "lng", "long", "longitude", "bujur"];
@@ -48,7 +48,7 @@ pub struct ColumnMapping {
 pub struct CsvTable {
     pub delimiter: Delimiter,
     pub has_header: bool,
-    /// Header cells, or `Kolom 1`, `Kolom 2`, … without a header.
+    /// Header cells, or `Column 1`, `Column 2`, … (`Kolom N` in Indonesian) without a header.
     pub columns: Vec<String>,
     /// Data rows (header excluded). Rows may be shorter than `columns`.
     pub rows: Vec<Vec<String>>,
@@ -71,7 +71,7 @@ pub fn read_table(text: &str, options: &CsvOptions) -> Result<CsvTable, Error> {
         .map(|(i, l)| (i + 1, l))
         .collect();
     let Some(&(_, first)) = lines.first() else {
-        return err("File kosong");
+        return err(tr!("The file is empty", "File kosong"));
     };
 
     let delimiter = options.delimiter.unwrap_or_else(|| detect_delimiter(first));
@@ -80,7 +80,7 @@ pub fn read_table(text: &str, options: &CsvOptions) -> Result<CsvTable, Error> {
 
     let has_header = options.has_header.unwrap_or_else(|| looks_like_header(&rows));
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let mut columns: Vec<String> = (1..=width).map(|i| format!("Kolom {i}")).collect();
+    let mut columns: Vec<String> = (1..=width).map(|i| tr!("Column {i}", "Kolom {i}")).collect();
     if has_header {
         let header = rows.remove(0);
         line_numbers.remove(0);
@@ -97,14 +97,14 @@ pub fn read_table(text: &str, options: &CsvOptions) -> Result<CsvTable, Error> {
 
 pub fn gcps_from_table(table: &CsvTable, mapping: &ColumnMapping) -> Result<Vec<Gcp>, Error> {
     let (Some(xc), Some(yc)) = (mapping.x, mapping.y) else {
-        return err("Pilih kolom X (easting/bujur) dan Y (northing/lintang)");
+        return err(tr!("Choose the X (easting/longitude) and Y (northing/latitude) columns", "Pilih kolom X (easting/bujur) dan Y (northing/lintang)"));
     };
     let used: Vec<usize> = [mapping.name, mapping.x, mapping.y, mapping.z].into_iter().flatten().collect();
     if let Some(&c) = used.iter().find(|&&c| c >= table.columns.len()) {
-        return err(format!("Kolom {} tidak ada", c + 1));
+        return err(tr!("Column {} does not exist", "Kolom {} tidak ada", c + 1));
     }
     if (1..used.len()).any(|i| used[i..].contains(&used[i - 1])) {
-        return err("Setiap isian harus memakai kolom yang berbeda");
+        return err(tr!("Each field must use a different column", "Setiap isian harus memakai kolom yang berbeda"));
     }
 
     let mut gcps: Vec<Gcp> = Vec::with_capacity(table.rows.len());
@@ -113,16 +113,16 @@ pub fn gcps_from_table(table: &CsvTable, mapping: &ColumnMapping) -> Result<Vec<
         let cell = |c: usize| row.get(c).map(String::as_str).unwrap_or("");
         let num = |c: usize, what: &str| -> Result<f64, Error> {
             parse_number(cell(c)).ok_or_else(|| {
-                Error(format!("Baris {line}: {what} '{}' bukan angka", cell(c)))
+                Error(tr!("Line {line}: {what} '{}' is not a number", "Baris {line}: {what} '{}' bukan angka", cell(c)))
             })
         };
         let name = match mapping.name {
-            Some(c) if cell(c).is_empty() => return err(format!("Baris {line}: nama kosong")),
+            Some(c) if cell(c).is_empty() => return err(tr!("Line {line}: empty name", "Baris {line}: nama kosong")),
             Some(c) => cell(c).split_whitespace().collect::<Vec<_>>().join("_"),
             None => format!("GCP{}", i + 1),
         };
         if gcps.iter().any(|g| g.name == name) {
-            return err(format!("Baris {line}: nama GCP '{name}' ganda"));
+            return err(tr!("Line {line}: duplicate GCP name '{name}'", "Baris {line}: nama GCP '{name}' ganda"));
         }
         let z = match mapping.z {
             Some(c) => num(c, "Z")?,
@@ -132,7 +132,7 @@ pub fn gcps_from_table(table: &CsvTable, mapping: &ColumnMapping) -> Result<Vec<
     }
 
     if gcps.is_empty() {
-        return err("Tidak ada GCP di dalam file");
+        return err(tr!("No GCPs found in the file", "Tidak ada GCP di dalam file"));
     }
     Ok(gcps)
 }
@@ -285,7 +285,7 @@ mod tests {
     fn guesses_headerless_columns_from_content() {
         let t = read_table("737847.1;9299824.1;25.3;BM01\n737900;9299900;26;BM02\n", &CsvOptions::default()).unwrap();
         assert!(!t.has_header);
-        assert_eq!(t.columns, ["Kolom 1", "Kolom 2", "Kolom 3", "Kolom 4"]);
+        assert_eq!(t.columns, ["Column 1", "Column 2", "Column 3", "Column 4"]);
         assert_eq!(t.guess, mapping(Some(3), 0, 1, Some(2)));
 
         // All numeric with an ID column first.
@@ -307,7 +307,7 @@ mod tests {
         assert!(!t.has_header);
         assert_eq!(t.rows.len(), 2);
         let e = gcps_from_table(&t, &mapping(Some(0), 1, 2, None)).unwrap_err();
-        assert!(e.0.contains("Baris 1") && e.0.contains("'x' bukan angka"), "{e}");
+        assert!(e.0.contains("Line 1") && e.0.contains("'x' is not a number"), "{e}");
     }
 
     #[test]
@@ -334,7 +334,7 @@ mod tests {
         assert!(gcps_from_table(&t, &ColumnMapping { name: Some(0), x: Some(1), y: None, z: None }).is_err());
         assert!(gcps_from_table(&t, &mapping(Some(0), 1, 7, None)).is_err());
         let e = gcps_from_table(&t, &t.guess).unwrap_err();
-        assert!(e.0.contains("ganda") && e.0.contains("Baris 3"), "{e}");
+        assert!(e.0.contains("duplicate") && e.0.contains("Line 3"), "{e}");
     }
 
     #[test]
@@ -342,6 +342,17 @@ mod tests {
         assert!(parse_gcps("").is_err());
         assert!(parse_gcps("foo,bar,baz\nq,w,e\n").is_err());
         let e = parse_gcps("name,x,y,z\nA,1,2,3\n\nB,1,oops,3\n").unwrap_err();
-        assert!(e.0.contains("Baris 4"), "{e}");
+        assert!(e.0.contains("Line 4"), "{e}");
+    }
+
+    #[test]
+    fn errors_follow_the_language() {
+        use crate::i18n::{set_language, Language};
+        set_language(Language::Indonesian);
+        let e = parse_gcps("name,x,y,z\nA,1,2,3\n\nB,1,oops,3\n").unwrap_err();
+        let columns = read_table("1,2\n3,4\n", &CsvOptions::default()).unwrap().columns;
+        set_language(Language::English);
+        assert_eq!(e.0, "Baris 4: Y 'oops' bukan angka");
+        assert_eq!(columns, ["Kolom 1", "Kolom 2"]);
     }
 }

@@ -1,5 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
+from django.utils.http import urlencode
+from django.utils.translation import get_language
 
 from app.plugins import Menu, MountPoint, PluginBase
 
@@ -23,10 +25,13 @@ class Plugin(PluginBase):
     def app_mount_points(self):
         @login_required
         def editor(request):
+            # The editor follows WebODM's language unless the user picks one in it.
+            url = self.versioned_url("index.html")
+            url += ("&" if "?" in url else "?") + urlencode({"lang": get_language() or "en"})
             return render(
                 request,
                 self.template_path("app.html"),
-                {"title": "Open GCP Editor", "editor_url": self.versioned_url("index.html")},
+                {"title": "Open GCP Editor", "editor_url": url},
             )
 
         return [MountPoint("$", editor)]

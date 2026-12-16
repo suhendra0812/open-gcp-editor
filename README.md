@@ -1,34 +1,33 @@
 # Open GCP Editor
 
-Editor open source untuk menandai *Ground Control Points* (GCP) pada foto drone
-dan mengekspor `gcp_list.txt` untuk [WebODM](https://webodm.org) / ODM.
-Inti aplikasi ditulis dalam Rust dan berjalan di browser sebagai WebAssembly.
-Aplikasi ini dipasang sebagai plugin WebODM lewat file zip.
+An open source editor for marking *ground control points* (GCPs) on drone
+photos and exporting `gcp_list.txt` for [WebODM](https://webodm.org) / ODM.
+The core is written in Rust and runs in the browser as WebAssembly. The editor
+installs as a WebODM plugin from a zip file, and also runs on its own.
 
-> Proyek ini ditulis dari nol dan **tidak** memakai kode GCPEditorPro
-> (yang berlisensi Fair Source, bukan open source). Jangan menyalin kode atau
-> aset dari proyek itu ke sini.
+The interface is available in English and Indonesian (see [Language](#language)).
 
-## Struktur
+## Layout
 
 ```
-crates/gcp-core/   Logika inti (Rust murni, bisa dites): format gcp_list.txt,
-                   import CSV, proyeksi UTM / TM-3, GPS dari EXIF, urutan foto
-crates/gcp-wasm/   Binding WebAssembly untuk browser (JSON masuk/keluar)
-web/               UI (HTML/CSS/JS biasa, tanpa bundler)
-plugin/open-gcp-editor/   Pembungkus plugin WebODM (manifest, plugin.py, template)
-scripts/           Skrip build zip plugin
+crates/gcp-core/          Core logic (pure Rust, tested): gcp_list.txt format,
+                          CSV import, UTM / TM-3 projections, EXIF GPS and
+                          orientation, photo ranking, TIFF decoding, messages
+crates/gcp-wasm/          WebAssembly bindings for the browser (JSON in/out)
+web/                      UI (plain HTML/CSS/JS, no bundler); text in web/i18n.js
+plugin/open-gcp-editor/   WebODM plugin wrapper (manifest, plugin.py, API, template)
+scripts/                  Build and version scripts
 ```
 
-## Persiapan
+## Setup
 
 ```powershell
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
 
-Versi `wasm-bindgen-cli` harus sama persis dengan `wasm-bindgen` di
-`crates/gcp-wasm/Cargo.toml`.
+The `wasm-bindgen-cli` version must match `wasm-bindgen` in
+`crates/gcp-wasm/Cargo.toml` exactly.
 
 ## Test
 
@@ -36,170 +35,200 @@ Versi `wasm-bindgen-cli` harus sama persis dengan `wasm-bindgen` di
 cargo test -p gcp-core
 ```
 
-## Build plugin WebODM
+## Build the WebODM plugin
 
 ```powershell
 pwsh scripts/build-plugin.ps1
 ```
 
-Hasilnya `dist/open-gcp-editor.zip`. Di Linux/macOS: `scripts/build-plugin.sh`.
+The result is `dist/open-gcp-editor.zip`. On Linux/macOS use
+`scripts/build-plugin.sh`.
 
-### Pasang di WebODM
+### Install in WebODM
 
-1. Masuk WebODM sebagai admin.
-2. **Administration → Plugins → Load Plugin (.zip)**, pilih `open-gcp-editor.zip`.
-3. Menu **Open GCP Editor** muncul di sidebar.
+1. Sign in to WebODM as an administrator.
+2. Open **Administration → Plugins → Load Plugin (.zip)** and pick
+   `open-gcp-editor.zip`.
+3. **Restart WebODM.** With the WebODM installer, quit it and start it again;
+   with Docker, run `./webodm.sh restart`.
+4. **Open GCP Editor** appears in the sidebar.
 
-Setelah memasang atau memperbarui plugin (hapus versi lama dulu, atau gunakan
-mode upgrade), **restart WebODM**. Di WebODM installer: tutup lalu buka lagi
-aplikasinya. Di Docker: `./webodm.sh restart`.
+To update, remove the old version first (or use upgrade mode), then restart
+WebODM again.
 
-## Menjalankan lokal tanpa WebODM
+## Run locally without WebODM
 
 ```powershell
 pwsh scripts/build-plugin.ps1 -Dev
 py -m http.server 8000 -d web
 ```
 
-Buka http://localhost:8000.
+Open http://localhost:8000.
 
-## Alur pakai
+## Workflow
 
-1. Isi **Proyeksi** sesuai sistem koordinat hasil survei GCP, mis. `EPSG:32748`
-   (UTM 48S) atau `EPSG:23834` (DGN95 TM-3 48.2).
-2. **Muat koordinat GCP**: pilih file CSV/TXT, lalu di dialog import:
-   - pemisah (koma, titik koma, tab, spasi) dan header dideteksi otomatis,
-     tapi bisa diubah;
-   - pilih kolom untuk **Nama**, **X** (easting/bujur), **Y** (northing/lintang)
-     dan **Z** (tinggi). Tebakan awal diambil dari nama header (Inggris atau
-     Indonesia) atau dari isi kolom. Nama boleh otomatis (`GCP1`, `GCP2`, …)
-     dan Z boleh kosong (diisi 0);
-   - pratinjau tabel menandai kolom yang dipilih, dan contoh hasil konversi ke
-     lintang/bujur ditampilkan beserta tautan peta. Ada peringatan kalau X/Y
-     tampak tertukar atau proyeksinya salah.
-   Atau buat GCP langsung di **peta** (lihat di bawah).
-3. Tambahkan foto drone. Posisi GPS dibaca dari EXIF.
-   - **Tambah foto**: pilih satu atau beberapa file.
-   - **Tambah folder**: semua foto JPG/TIFF/PNG di folder itu, termasuk
-     subfolder; file lain dilewati.
-   - Keduanya bisa diulang untuk folder lain, dan foto baru selalu ditambahkan
-     ke daftar. `gcp_list.txt` mengenali foto hanya dari nama file, jadi foto
-     yang namanya sudah ada di daftar dilewati (namanya disebut di status).
-     **Kosongkan** menghapus daftar foto tanpa menghapus tanda.
-   - Di dalam WebODM: **Ambil dari WebODM** memakai foto yang sudah diunggah
-     ke sebuah task, tanpa unggah ulang (lihat di bawah).
-4. Pilih GCP di daftar atau di peta: foto diurutkan dari yang terdekat (dalam radius).
-5. Klik foto, zoom ke titik GCP, lalu klik untuk menandai. Tandai tiap GCP pada
-   minimal 3 foto.
-6. **Ekspor gcp_list.txt**, lalu unggah bersama foto saat membuat task di WebODM.
+The left rail holds the data and the GCP checklist; the right side shows the
+map or the photo being marked, with the photos nearest to the selected GCP in
+a strip below it.
 
-Pekerjaan disimpan otomatis di browser (localStorage), tetapi foto harus
-dipilih ulang setelah halaman dibuka lagi.
+1. Set **Projection** to the coordinate system of the GCP survey, for example
+   `EPSG:32748` (UTM 48S) or `EPSG:23834` (DGN95 TM-3 48.2).
+2. **Load GCP coordinates** from a CSV/TXT file. In the import dialog:
+   - the delimiter (comma, semicolon, tab, spaces) and the header row are
+     detected, and can be changed;
+   - choose the columns for **Name**, **X** (easting/longitude), **Y**
+     (northing/latitude) and **Z** (elevation). The first guess comes from the
+     header names (English or Indonesian) or from the column contents. Names
+     can be generated (`GCP1`, `GCP2`, …) and Z can be left out (0);
+   - the preview highlights the chosen columns and shows the first point
+     converted to latitude/longitude, with a map link. A warning appears when
+     X/Y look swapped or the projection looks wrong.
 
-### Foto dari project WebODM
+   Or create GCPs directly on the **map** (see below).
+3. Add drone photos. GPS positions are read from EXIF.
+   - **Add photos**: pick one or more files.
+   - **Add folder**: every JPG/TIFF/PNG photo in a folder, subfolders included;
+     other files are skipped.
+   - Both can be repeated for other folders, and always add to the list.
+     `gcp_list.txt` identifies photos by file name only, so a photo whose name
+     is already in the list is skipped (the status line names it). **Clear**
+     empties the photo list and keeps the marks.
+   - Inside WebODM, **Use photos from WebODM** uses the photos already uploaded
+     to a task, without uploading them again (see below).
+4. Pick a GCP in the checklist or on the map: the strip shows the photos within
+   the search radius, nearest first.
+5. Open a photo, zoom to the target and click to mark it. Mark each GCP on at
+   least 3 photos: its target icon fills a quarter per photo and turns green at
+   three.
+6. **Export gcp_list.txt** and upload it with the photos when creating a task in
+   WebODM.
 
-Tombol **Ambil dari WebODM** hanya muncul kalau editor dibuka dari plugin di
-WebODM. Daftar project dan task memakai API WebODM dengan hak akses pengguna
-yang login, dan hanya task berisi foto yang ditampilkan.
+Work is saved in the browser (localStorage), but photos have to be added again
+after the page is reopened.
 
-- Nama foto diambil dari endpoint plugin
-  `GET /api/plugins/open-gcp-editor/task/<task id>/images`, karena WebODM tidak
-  punya API untuk mendaftar foto task. Hak akses mengikuti project task.
-- GPS dibaca dari 512 KB pertama tiap foto (HTTP Range, 6 foto sekaligus).
-  Thumbnail dibuat oleh server WebODM, dan foto resolusi penuh baru diunduh
-  saat dibuka.
-- Task hasil impor (tanpa foto asli di server) tidak bisa dipakai, dan editor
-  menampilkan pesannya.
-- Memuat task mengganti daftar foto yang sedang terbuka.
-- **Restart WebODM setelah memasang atau memperbarui plugin.** WebODM memuat
-  kode Python plugin sekali per proses, sedangkan file web dibaca langsung dari
-  disk. Tanpa restart, editor versi baru tampil tetapi endpoint daftar foto
-  belum ada, dan editor menampilkan pesan "Endpoint plugin … belum aktif".
+### Photos from a WebODM project
 
-### Foto TIFF
+**Use photos from WebODM** only appears when the editor is opened from the
+plugin inside WebODM. Projects and tasks come from the WebODM API with the
+signed-in user's permissions, and only tasks with photos are listed.
 
-Foto TIFF (misalnya band kamera multispektral, termal, atau RGB 16-bit) didekode
-di browser oleh WASM, karena kebanyakan browser tidak bisa menampilkan TIFF.
+- Photo names come from the plugin endpoint
+  `GET /api/plugins/open-gcp-editor/task/<task id>/images`, because WebODM has
+  no API that lists a task's photos. Access follows the task's project.
+- GPS is read from the first 512 KB of each photo (HTTP Range, 6 photos at a
+  time). Thumbnails are made by the WebODM server, and full-resolution photos
+  are only downloaded when opened.
+- Imported tasks (no original photos on the server) cannot be used; the editor
+  says so.
+- Loading a task replaces the photos currently in the list.
+- **Restart WebODM after installing or updating the plugin.** WebODM loads the
+  plugin's Python code once per process, while the web files are read from
+  disk. Without a restart the new editor appears but the photo list endpoint
+  does not exist yet, and the editor shows a message asking for a restart.
 
-- Didukung: 8/16/32-bit, integer atau float; tanpa kompresi, LZW, Deflate,
-  PackBits, dan JPEG. Dengan 1–2 sampel per piksel tampil abu-abu; dengan 3
-  sampel atau lebih, tiga sampel pertama menjadi RGB.
-- Data selain 8-bit di-stretch antara persentil 2 dan 98 agar terlihat;
-  nilai pikselnya sendiri tidak berubah.
-- Foto TIFF ditampilkan dalam grid piksel mentah, tanpa diputar menurut tag
-  Orientation, sehingga tanda langsung cocok dengan yang dibaca ODM.
-- Thumbnail dibuat satu per satu di browser. Untuk task WebODM, thumbnail dari
-  server dipakai lebih dulu, dan TIFF baru didekode di browser kalau server
-  tidak bisa membuatnya (ini perlu mengunduh file TIFF utuh).
+### TIFF photos
 
-### Orientasi foto (EXIF)
+TIFF photos (multispectral bands, thermal, 16-bit RGB) are decoded in the
+browser by WebAssembly, since most browsers cannot show TIFF.
 
-Foto dengan tag EXIF Orientation selain 1 (diputar atau dicerminkan, umum pada
-kamera ponsel atau foto yang diputar di aplikasi lain) ditampilkan tegak, dan
-judul penampil menyebut orientasinya. Tanda tetap disimpan dan diekspor dalam
-grid piksel mentah file, karena ODM/OpenSfM membaca foto tanpa menerapkan
-orientasi EXIF (`IMREAD_IGNORE_ORIENTATION`). Klik pada foto tegak dikonversi
-otomatis, jadi tidak ada langkah tambahan.
+- Supported: 8/16/32-bit integer or float samples; uncompressed, LZW, Deflate,
+  PackBits and JPEG compression. One or two samples per pixel show as grey;
+  with three or more, the first three show as RGB.
+- Data that is not 8-bit is stretched between the 2nd and 98th percentile so
+  it is visible; the pixel values themselves are not changed.
+- TIFF photos are shown in their raw pixel grid, without applying the
+  Orientation tag, so marks match what ODM reads.
+- Thumbnails are made one at a time in the browser. For WebODM tasks the
+  server's thumbnail is tried first; a TIFF is only decoded in the browser when
+  the server cannot make one (this downloads the whole file).
 
-### Peta
+### Photo orientation (EXIF)
 
-Tab **Peta** menampilkan semua GCP dan posisi GPS foto:
+Photos with an EXIF Orientation other than 1 (rotated or mirrored, common for
+phone cameras or photos rotated in another app) are shown upright, and the
+viewer title names the orientation. Marks are still stored and exported in the
+file's raw pixel grid, because ODM/OpenSfM read photos without applying EXIF
+orientation (`IMREAD_IGNORE_ORIENTATION`). Clicks on the upright photo are
+converted automatically.
 
-- Warna GCP menunjukkan progres: oranye (belum ditandai), kuning (1–2 foto),
-  hijau (minimal 3 foto). GCP terpilih diberi lingkaran radius pencarian foto.
-- Titik foto biru berada dalam radius GCP terpilih. Klik titik foto untuk
-  membukanya di tab **Foto**.
-- Klik GCP untuk memilihnya, lalu klik sekali lagi (atau klik dua kali di
-  daftar) untuk mengedit nama, X, Y, Z, atau menghapusnya. Tanda di foto ikut
-  berganti nama atau ikut terhapus.
-- **+ Tambah GCP**, lalu klik lokasi di peta: X/Y diisi dari titik yang diklik
-  dalam proyeksi yang aktif. Ganti dengan koordinat survei bila ada. Esc untuk
-  berhenti.
-- Peta dasar: OpenStreetMap atau citra satelit Esri, dan keduanya perlu
-  internet. Perhatikan ketentuan penggunaan tiap penyedia untuk pemakaian
-  komersial atau intensif.
+### Map
 
-## Proyeksi yang didukung
+The **Map** tab shows every GCP and the GPS position of every photo:
 
-- Geografis WGS84: `EPSG:4326`, `WGS84`, `+proj=longlat`
-- UTM WGS84: `EPSG:326zz` / `EPSG:327zz`, `WGS84 UTM 48S`, `+proj=utm +zone=48 +south`
+- GCP colours show progress: orange (not marked yet), yellow (1–2 photos),
+  green (3 or more photos). The selected GCP has a dashed circle showing the
+  photo search radius.
+- Teal photo points are within the radius of the selected GCP. Click a photo
+  point to open it in the **Photo** tab.
+- Click a GCP to select it, then click it again (or double-click it in the
+  checklist) to edit its name, X, Y, Z, or delete it. Marks on photos are
+  renamed or deleted with it.
+- **Add GCP**, then click the map: X/Y are filled in from the clicked point in
+  the active projection. Replace them with surveyed coordinates when you have
+  them. Press Esc to stop.
+- Basemaps: OpenStreetMap or Esri satellite imagery; both need an internet
+  connection. Check each provider's terms for commercial or heavy use.
+
+## Language
+
+The interface is in English or Indonesian, and error messages from the Rust
+core follow the same setting. The language is chosen in this order:
+
+1. the language picked in the editor (the EN/ID selector at the top of the
+   rail), which is remembered in the browser;
+2. inside WebODM, the language of WebODM itself: the plugin passes it to the
+   editor (`?lang=`), and the editor also reads the WebODM page's language;
+3. the browser's language.
+
+Any language other than Indonesian falls back to English. To follow WebODM
+again after picking a language, pick the same language as WebODM, or clear the
+site data in the browser.
+
+UI text lives in `web/i18n.js`; core messages use the `tr!` macro in
+`crates/gcp-core/src/i18n.rs`.
+
+## Supported projections
+
+- WGS84 geographic: `EPSG:4326`, `WGS84`, `+proj=longlat`
+- WGS84 UTM: `EPSG:326zz` / `EPSG:327zz`, `WGS84 UTM 48S`, `+proj=utm +zone=48 +south`
 - DGN95 / Indonesia TM-3: `EPSG:23830` – `EPSG:23845`
-- `+proj=tmerc ...` apa pun (datum WGS84)
+- any `+proj=tmerc ...` (WGS84 datum)
 
-Sistem lain memerlukan pustaka proyeksi lengkap (mis. crate `proj4rs`).
+Other systems need a full projection library (for example the `proj4rs` crate).
 
-## Versi dan rilis
+## Versions and releases
 
-Versi mengikuti [Semantic Versioning](https://semver.org/lang/id/) dan dicatat
-di [CHANGELOG.md](CHANGELOG.md). Nomor versi ada di `Cargo.toml` dan
-`plugin/open-gcp-editor/manifest.json`, dan keduanya diubah bersamaan oleh skrip:
+Versions follow [Semantic Versioning](https://semver.org) and are recorded in
+[CHANGELOG.md](CHANGELOG.md). The version number lives in `Cargo.toml` and
+`plugin/open-gcp-editor/manifest.json`; a script changes both:
 
 ```powershell
-pwsh scripts/bump-version.ps1 0.2.0
+pwsh scripts/bump-version.ps1 0.7.0
 ```
 
-Lalu pindahkan catatan `[Unreleased]` di CHANGELOG ke versi baru, commit, dan
-push tag-nya:
+Then move the `[Unreleased]` notes in the changelog to the new version, commit,
+and push the tag:
 
 ```powershell
-git commit -am "chore: release v0.2.0"
-git tag v0.2.0
+git commit -am "chore: release v0.7.0"
+git tag -a v0.7.0 -m "v0.7.0"
 git push --follow-tags
 ```
 
-GitHub Actions menjalankan test di setiap push ke `main` (`ci.yml`). Setiap tag
-`v*` memicu `release.yml`, yang mengecek tag sama dengan versi proyek, membuat
-zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
+GitHub Actions runs the tests on every push to `main` (`ci.yml`). Every `v*`
+tag triggers `release.yml`, which checks that the tag matches the project
+version, builds the plugin zip, and publishes a GitHub Release with
+`open-gcp-editor-vX.Y.Z.zip`.
 
-## Rencana berikutnya
+## Roadmap
 
-- Deteksi target GCP otomatis (classifier dilatih sendiri)
-- Build desktop dengan Tauri dari folder `web/` yang sama
+- Automatic GCP target detection (with a self-trained classifier)
+- A Tauri desktop build from the same `web/` folder
 
-## Lisensi
+## License
 
-[GNU Affero General Public License v3.0 atau versi lebih baru](LICENSE)
-(`AGPL-3.0-or-later`), sama dengan WebODM.
+[GNU Affero General Public License v3.0 or later](LICENSE)
+(`AGPL-3.0-or-later`), the same as WebODM.
 
-Pustaka pihak ketiga yang disertakan: [Leaflet](https://leafletjs.com) 1.9.4
-di `web/vendor/leaflet/` (BSD 2-Clause, lihat `web/vendor/leaflet/LICENSE`).
+Bundled third-party library: [Leaflet](https://leafletjs.com) 1.9.4 in
+`web/vendor/leaflet/` (BSD 2-Clause, see `web/vendor/leaflet/LICENSE`).

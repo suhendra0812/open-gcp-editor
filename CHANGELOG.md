@@ -1,74 +1,95 @@
 # Changelog
 
-Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/),
-dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- English interface, alongside Indonesian. English is the default; inside
+  WebODM the editor follows WebODM's language (the plugin passes it as
+  `?lang=`, and the editor also reads the WebODM page's language). An EN/ID
+  selector in the editor overrides it and is remembered in the browser.
+- Error messages from the Rust core follow the same language (`tr!` macro,
+  `setLanguage` in WebAssembly).
+
+### Changed
+- New layout: a left rail with the data sources and a GCP checklist, the
+  map/photo viewer on the right, and the nearest photos in a horizontal strip
+  below it. Each GCP shows its progress as a ground target that fills a
+  quarter per marked photo and turns green at three. New palette and type,
+  and layouts for tablet and phone widths.
+- **Clear** moved next to the photo count.
+- README and CHANGELOG are now in English.
+
 ## [0.6.0] - 2026-12-16
 
-### Ditambahkan
-- Foto TIFF bisa dibuka dan ditandai di semua browser, termasuk TIFF 16-bit,
-  float, dan multispektral. Dekoder TIFF di WASM (crate `tiff`) mendukung LZW,
-  Deflate, PackBits, dan JPEG, dan data selain 8-bit di-stretch (persentil
-  2–98) agar terlihat. Thumbnail TIFF dibuat di browser bila perlu.
+### Added
+- TIFF photos can be opened and marked in every browser, including 16-bit,
+  float and multispectral TIFFs. A TIFF decoder in WebAssembly (the `tiff`
+  crate) supports LZW, Deflate, PackBits and JPEG, and stretches data that is
+  not 8-bit (2nd–98th percentile) so it is visible. TIFF thumbnails are made
+  in the browser when needed.
 
-### Diubah
-- Ukuran zip plugin naik dari sekitar 200 KB ke sekitar 310 KB karena dekoder TIFF.
+### Changed
+- The plugin zip grew from about 200 KB to about 310 KB because of the TIFF
+  decoder.
 
 ## [0.5.0] - 2026-12-16
 
-### Ditambahkan
-- Dukungan orientasi EXIF (nilai 2–8): foto ditampilkan tegak, sedangkan tanda
-  disimpan dan diekspor dalam piksel mentah file seperti yang dibaca ODM.
-  Sebelumnya, tanda pada foto berotasi masuk `gcp_list.txt` di posisi yang
-  salah. Judul penampil menyebut orientasi foto.
+### Added
+- EXIF orientation support (values 2–8): photos are shown upright, while marks
+  are stored and exported in the file's raw pixels, as ODM reads them.
+  Previously, marks on rotated photos went into `gcp_list.txt` at the wrong
+  position. The viewer title names the photo's orientation.
 
 ## [0.4.0] - 2026-12-15
 
-### Ditambahkan
-- **Tambah folder** (semua foto di folder dan subfolder) dan **Tambah foto**
-  (file satu per satu). Keduanya bisa diulang dari beberapa folder dan selalu
-  menambah ke daftar; nama ganda dan file non-foto dilewati dengan keterangan.
-  Ada tombol **Kosongkan**, dan folder asal tampil saat kursor di atas thumbnail.
+### Added
+- **Add folder** (every photo in a folder and its subfolders) and **Add
+  photos** (individual files). Both can be repeated for several folders and
+  always add to the list; duplicate names and non-photo files are skipped with
+  a note. A **Clear** button, and the source folder shown when hovering a
+  thumbnail.
 
-### Diperbaiki
-- Ambil dari WebODM: 404 dari endpoint plugin sekarang dijelaskan. Kalau
-  endpoint belum aktif (kode plugin lama masih dimuat), editor menyarankan
-  restart WebODM. Task yang tidak ditemukan dan akses ditolak juga diberi
-  pesan sendiri.
-- Plugin menandai dirinya butuh restart (`requires_restart`), sehingga WebODM
-  menampilkan pesan restart setelah instalasi.
+### Fixed
+- Photos from WebODM: a 404 from the plugin endpoint is now explained. When the
+  endpoint is not active yet (old plugin code still loaded), the editor asks
+  for a WebODM restart. A missing task and denied access get their own
+  messages.
+- The plugin declares that it needs a restart (`requires_restart`), so WebODM
+  shows a restart notice after installation.
 
 ## [0.3.0] - 2026-12-15
 
-### Ditambahkan
-- Ambil foto langsung dari project/task WebODM (tombol **Ambil dari WebODM**,
-  muncul hanya di dalam WebODM). Endpoint plugin baru
-  `GET /api/plugins/open-gcp-editor/task/<id>/images` mendaftar foto task.
-  EXIF dibaca lewat HTTP Range, dan thumbnail memakai endpoint WebODM.
+### Added
+- Use photos straight from a WebODM project/task (a **from WebODM** button,
+  shown only inside WebODM). A new plugin endpoint
+  `GET /api/plugins/open-gcp-editor/task/<id>/images` lists a task's photos.
+  EXIF is read with HTTP Range requests, and thumbnails use WebODM's endpoint.
 
 ## [0.2.0] - 2026-12-15
 
-### Ditambahkan
-- File `LICENSE` berisi teks lengkap GNU AGPL v3.0.
-- Tab Peta (Leaflet): GCP berwarna sesuai progres penandaan, posisi GPS foto,
-  lingkaran radius, pilih GCP dan buka foto dari peta, basemap OpenStreetMap
-  dan citra satelit Esri.
-- Buat GCP dengan klik di peta, serta edit (nama/X/Y/Z) dan hapus GCP. Tanda
-  di foto ikut berganti nama atau ikut terhapus.
+### Added
+- A `LICENSE` file with the full GNU AGPL v3.0 text.
+- Map tab (Leaflet): GCPs coloured by marking progress, photo GPS positions,
+  the search radius, selecting GCPs and opening photos from the map,
+  OpenStreetMap and Esri satellite basemaps.
+- Create GCPs by clicking the map, and edit (name/X/Y/Z) or delete GCPs. Marks
+  on photos are renamed or deleted with them.
 
-### Diperbaiki
-- Tombol yang disembunyikan (atribut `hidden`) tidak lagi tetap tampil.
+### Fixed
+- Buttons hidden with the `hidden` attribute no longer stay visible.
 
 ## [0.1.0] - 2026-12-15
 
-### Ditambahkan
-- Inti Rust `gcp-core`: baca/tulis `gcp_list.txt`, proyeksi WGS84, UTM,
-  DGN95 TM-3 dan `+proj=tmerc`, GPS dari EXIF, urutan foto berdasarkan jarak.
-- Binding WebAssembly `gcp-wasm` dan UI web: tandai GCP di foto dengan
-  zoom/geser, ekspor dan buka `gcp_list.txt`, sesi tersimpan di browser.
-- Dialog import CSV: deteksi pemisah dan header, pilih kolom Nama/X/Y/Z,
-  pratinjau tabel, contoh konversi koordinat, dan peringatan X/Y tertukar.
-- Pesan error berbahasa Indonesia.
-- Plugin WebODM yang dipasang lewat zip.
+### Added
+- Rust core `gcp-core`: read/write `gcp_list.txt`, WGS84, UTM, DGN95 TM-3 and
+  `+proj=tmerc` projections, GPS from EXIF, photos ranked by distance.
+- WebAssembly bindings `gcp-wasm` and a web UI: mark GCPs on photos with
+  zoom/pan, export and open `gcp_list.txt`, session saved in the browser.
+- CSV import dialog: delimiter and header detection, choosing the Name/X/Y/Z
+  columns, a table preview, a sample coordinate conversion, and a warning for
+  swapped X/Y.
+- Indonesian error messages.
+- A WebODM plugin installed from a zip file.

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,144 +9,174 @@
   <script src="vendor/leaflet/leaflet.js"></script>
 </head>
 <body>
-  <header class="toolbar">
-    <strong class="brand">Open GCP Editor</strong>
+  <div class="app">
+    <aside class="rail">
+      <header class="rail-head">
+        <span class="logo" aria-hidden="true"></span>
+        <h1>Open GCP Editor</h1>
+        <label class="lang">
+          <span class="sr-only" data-i18n="language">Language</span>
+          <select id="lang" data-i18n-title="language"></select>
+        </label>
+      </header>
 
-    <label class="btn">Muat koordinat GCP
-      <input type="file" id="gcp-file" accept=".csv,.txt" hidden>
-    </label>
-    <label class="btn">Buka gcp_list.txt
-      <input type="file" id="gcplist-file" accept=".txt" hidden>
-    </label>
-    <label class="field">Proyeksi
-      <input id="projection" list="projection-presets" placeholder="mis. EPSG:32748" spellcheck="false">
-      <datalist id="projection-presets">
-        <option value="EPSG:4326">WGS84 lon/lat</option>
-        <option value="EPSG:32748">WGS84 / UTM 48S</option>
-        <option value="EPSG:32749">WGS84 / UTM 49S</option>
-        <option value="EPSG:32750">WGS84 / UTM 50S</option>
-        <option value="EPSG:23834">DGN95 / TM-3 48.2</option>
-      </datalist>
-    </label>
-    <span class="btn-group" role="group" aria-label="Foto">
-      <label class="btn" title="Pilih satu atau beberapa foto; bisa diulang dari folder lain">Tambah foto
-        <input type="file" id="image-files" accept=".jpg,.jpeg,.tif,.tiff,.png,image/jpeg,image/tiff,image/png" multiple hidden>
-      </label>
-      <label class="btn" title="Tambahkan semua foto di satu folder (termasuk subfolder); bisa diulang untuk folder lain">Tambah folder
-        <input type="file" id="image-folder" webkitdirectory multiple hidden>
-      </label>
-      <button type="button" id="images-clear" class="btn" title="Kosongkan daftar foto" disabled>Kosongkan</button>
-    </span>
-    <button type="button" id="webodm-open" class="btn" hidden>Ambil dari WebODM</button>
-    <label class="field">Radius (m)
-      <input id="radius" type="number" value="200" min="10" step="10">
-    </label>
-    <span class="spacer"></span>
-    <button id="export" class="btn primary" disabled>Ekspor gcp_list.txt</button>
-  </header>
+      <section class="block" aria-labelledby="h-coords">
+        <h2 id="h-coords" data-i18n="coordinates">Coordinates</h2>
+        <div class="stack">
+          <label class="btn" data-i18n-title="loadGcpsTitle">
+            <span data-i18n="loadGcps">Load GCP coordinates</span>
+            <input type="file" id="gcp-file" accept=".csv,.txt" hidden>
+          </label>
+          <label class="btn" data-i18n-title="openListTitle">
+            <span data-i18n="openList">Open gcp_list.txt</span>
+            <input type="file" id="gcplist-file" accept=".txt" hidden>
+          </label>
+        </div>
+        <label class="field">
+          <span data-i18n="projection">Projection</span>
+          <input id="projection" list="projection-presets" data-i18n-placeholder="projectionPlaceholder" spellcheck="false">
+        </label>
+        <datalist id="projection-presets">
+          <option value="EPSG:4326">WGS84 lon/lat</option>
+          <option value="EPSG:32748">WGS84 / UTM 48S</option>
+          <option value="EPSG:32749">WGS84 / UTM 49S</option>
+          <option value="EPSG:32750">WGS84 / UTM 50S</option>
+          <option value="EPSG:23834">DGN95 / TM-3 48.2</option>
+        </datalist>
+      </section>
 
-  <p id="status" class="status" role="status">Mulai dengan memuat koordinat GCP (CSV/TXT) dan foto drone.</p>
+      <section class="block" aria-labelledby="h-photos">
+        <div class="block-head">
+          <h2 id="h-photos" data-i18n="photos">Photos</h2>
+          <span id="photo-summary" class="summary"></span>
+          <button type="button" id="images-clear" class="btn quiet small" data-i18n-title="clearPhotosTitle" disabled>
+            <span data-i18n="clearPhotos">Clear</span>
+          </button>
+        </div>
+        <div class="split">
+          <label class="btn" data-i18n-title="addPhotosTitle">
+            <span data-i18n="addPhotos">Add photos</span>
+            <input type="file" id="image-files" accept=".jpg,.jpeg,.tif,.tiff,.png,image/jpeg,image/tiff,image/png" multiple hidden>
+          </label>
+          <label class="btn" data-i18n-title="addFolderTitle">
+            <span data-i18n="addFolder">Add folder</span>
+            <input type="file" id="image-folder" webkitdirectory multiple hidden>
+          </label>
+        </div>
+        <button type="button" id="webodm-open" class="btn webodm" hidden><span data-i18n="fromWebodm">Use photos from WebODM</span></button>
+        <label class="field">
+          <span data-i18n="radius">Search radius (m)</span>
+          <input id="radius" type="number" value="200" min="10" step="10">
+        </label>
+      </section>
 
-  <main class="layout">
-    <aside class="panel">
-      <h2>Titik GCP</h2>
-      <ul id="gcp-list" class="gcp-list"></ul>
+      <section class="block gcps" aria-labelledby="h-gcps">
+        <div class="block-head">
+          <h2 id="h-gcps" data-i18n="gcps">Ground control points</h2>
+          <span id="gcp-summary" class="summary"></span>
+        </div>
+        <ul id="gcp-list" class="gcp-list"></ul>
+      </section>
+
+      <footer class="rail-foot">
+        <button id="export" class="btn primary" disabled><span data-i18n="exportList">Export gcp_list.txt</span></button>
+      </footer>
     </aside>
 
-    <section class="panel">
-      <h2 id="images-title">Foto terdekat</h2>
-      <div id="thumbs" class="thumbs"></div>
-    </section>
-
-    <section class="panel viewer-panel">
+    <main class="work">
       <div class="viewer-bar">
         <div class="tabs" role="tablist">
-          <button type="button" id="tab-map" class="tab active" role="tab" aria-selected="true">Peta</button>
-          <button type="button" id="tab-photo" class="tab" role="tab" aria-selected="false">Foto</button>
+          <button type="button" id="tab-map" class="tab active" role="tab" aria-selected="true"><span data-i18n="tabMap">Map</span></button>
+          <button type="button" id="tab-photo" class="tab" role="tab" aria-selected="false"><span data-i18n="tabPhoto">Photo</span></button>
         </div>
-        <span id="viewer-title"></span>
-        <span class="spacer"></span>
-        <button type="button" id="add-gcp" class="btn" aria-pressed="false">+ Tambah GCP</button>
-        <button type="button" id="remove-mark" class="btn" disabled hidden>Hapus tanda</button>
+        <span id="viewer-title" class="viewer-title"></span>
+        <button type="button" id="add-gcp" class="btn" aria-pressed="false"><span data-i18n="addGcp">Add GCP</span></button>
+        <button type="button" id="remove-mark" class="btn quiet" disabled hidden><span data-i18n="removeMark">Remove mark</span></button>
       </div>
-      <div id="map" class="map"></div>
-      <canvas id="viewer" hidden></canvas>
+      <div class="stage">
+        <div id="map" class="map"></div>
+        <canvas id="viewer" hidden></canvas>
+      </div>
       <p id="hint" class="hint"></p>
-    </section>
+      <section class="strip" aria-labelledby="images-title">
+        <h2 id="images-title"></h2>
+        <div id="thumbs" class="thumbs"></div>
+      </section>
+      <p id="status" class="status" role="status"></p>
+    </main>
+  </div>
 
-    <dialog id="webodm-dialog" class="gcp-dialog">
-      <form method="dialog" id="webodm-form">
-        <h3>Ambil foto dari WebODM</h3>
-        <label class="field">Project <select id="webodm-project"></select></label>
-        <label class="field">Task <select id="webodm-task"></select></label>
-        <p id="webodm-info" class="hint"></p>
-        <p id="webodm-error" class="csv-result error" hidden></p>
-        <div class="csv-actions">
-          <span class="spacer"></span>
-          <button type="button" id="webodm-cancel" class="btn">Batal</button>
-          <button type="submit" id="webodm-load" class="btn primary" disabled>Muat foto</button>
-        </div>
-      </form>
-    </dialog>
+  <dialog id="webodm-dialog" class="dialog narrow">
+    <form method="dialog" id="webodm-form">
+      <h3 data-i18n="webodmTitle">Use photos from WebODM</h3>
+      <label class="field"><span data-i18n="project">Project</span> <select id="webodm-project"></select></label>
+      <label class="field"><span data-i18n="task">Task</span> <select id="webodm-task"></select></label>
+      <p id="webodm-info" class="note"></p>
+      <p id="webodm-error" class="result error" hidden></p>
+      <div class="actions">
+        <button type="button" id="webodm-cancel" class="btn"><span data-i18n="cancel">Cancel</span></button>
+        <button type="submit" id="webodm-load" class="btn primary" disabled><span data-i18n="loadPhotos">Load photos</span></button>
+      </div>
+    </form>
+  </dialog>
 
-    <dialog id="gcp-dialog" class="gcp-dialog">
-      <form method="dialog" id="gcp-form">
-        <h3 id="gcp-dialog-title">GCP</h3>
-        <label class="field">Nama <input id="gcp-name" required spellcheck="false" autocomplete="off"></label>
-        <div class="gcp-coords">
-          <label class="field">X (Easting / Bujur) <input id="gcp-x" type="number" step="any" required></label>
-          <label class="field">Y (Northing / Lintang) <input id="gcp-y" type="number" step="any" required></label>
-          <label class="field">Z (Tinggi) <input id="gcp-z" type="number" step="any" value="0" required></label>
-        </div>
-        <p id="gcp-info" class="hint"></p>
-        <p id="gcp-error" class="csv-result error" hidden></p>
-        <div class="csv-actions">
-          <button type="button" id="gcp-delete" class="btn danger">Hapus GCP</button>
-          <span class="spacer"></span>
-          <button type="button" id="gcp-cancel" class="btn">Batal</button>
-          <button type="submit" class="btn primary">Simpan</button>
-        </div>
-      </form>
-    </dialog>
-  </main>
+  <dialog id="gcp-dialog" class="dialog narrow">
+    <form method="dialog" id="gcp-form">
+      <h3 id="gcp-dialog-title">GCP</h3>
+      <label class="field"><span data-i18n="name">Name</span> <input id="gcp-name" required spellcheck="false" autocomplete="off"></label>
+      <div class="coords">
+        <label class="field"><span data-i18n="xLabel">X (easting / longitude)</span> <input id="gcp-x" type="number" step="any" required></label>
+        <label class="field"><span data-i18n="yLabel">Y (northing / latitude)</span> <input id="gcp-y" type="number" step="any" required></label>
+        <label class="field"><span data-i18n="zLabel">Z (elevation)</span> <input id="gcp-z" type="number" step="any" value="0" required></label>
+      </div>
+      <p id="gcp-info" class="note"></p>
+      <p id="gcp-error" class="result error" hidden></p>
+      <div class="actions">
+        <button type="button" id="gcp-delete" class="btn danger"><span data-i18n="deleteGcp">Delete GCP</span></button>
+        <span class="spacer"></span>
+        <button type="button" id="gcp-cancel" class="btn"><span data-i18n="cancel">Cancel</span></button>
+        <button type="submit" class="btn primary"><span data-i18n="save">Save</span></button>
+      </div>
+    </form>
+  </dialog>
 
-  <dialog id="csv-dialog" class="csv-dialog">
+  <dialog id="csv-dialog" class="dialog wide">
     <form method="dialog" id="csv-form">
-      <h3 id="csv-title">Import koordinat GCP</h3>
+      <h3 id="csv-title"></h3>
 
       <div class="csv-options">
-        <label class="field">Pemisah
+        <label class="field"><span data-i18n="delimiter">Delimiter</span>
           <select id="csv-delimiter">
-            <option value="">Otomatis</option>
-            <option value="comma">Koma ( , )</option>
-            <option value="semicolon">Titik koma ( ; )</option>
-            <option value="tab">Tab</option>
-            <option value="whitespace">Spasi</option>
+            <option value="" data-i18n="automatic">Automatic</option>
+            <option value="comma" data-i18n="comma">Comma ( , )</option>
+            <option value="semicolon" data-i18n="semicolon">Semicolon ( ; )</option>
+            <option value="tab" data-i18n="tab">Tab</option>
+            <option value="whitespace" data-i18n="whitespace">Spaces</option>
           </select>
         </label>
-        <label class="field check"><input type="checkbox" id="csv-header"> Baris pertama adalah header</label>
-        <label class="field">Proyeksi
-          <input id="csv-projection" list="projection-presets" placeholder="mis. EPSG:32748" spellcheck="false">
+        <label class="field check"><input type="checkbox" id="csv-header"> <span data-i18n="firstRowHeader">First row is a header</span></label>
+        <label class="field"><span data-i18n="projection">Projection</span>
+          <input id="csv-projection" list="projection-presets" data-i18n-placeholder="projectionPlaceholder" spellcheck="false">
         </label>
       </div>
 
       <div class="csv-mapping">
-        <label class="field">Nama titik <select id="map-name" data-role="name"></select></label>
-        <label class="field">X (Easting / Bujur) <select id="map-x" data-role="x"></select></label>
-        <label class="field">Y (Northing / Lintang) <select id="map-y" data-role="y"></select></label>
-        <label class="field">Z (Tinggi) <select id="map-z" data-role="z"></select></label>
+        <label class="field"><span data-i18n="pointName">Point name</span> <select id="map-name" data-role="name"></select></label>
+        <label class="field"><span data-i18n="xLabel">X (easting / longitude)</span> <select id="map-x" data-role="x"></select></label>
+        <label class="field"><span data-i18n="yLabel">Y (northing / latitude)</span> <select id="map-y" data-role="y"></select></label>
+        <label class="field"><span data-i18n="zLabel">Z (elevation)</span> <select id="map-z" data-role="z"></select></label>
       </div>
 
       <div class="csv-preview-wrap">
         <table id="csv-preview" class="csv-preview"></table>
       </div>
-      <p id="csv-more" class="hint"></p>
+      <p id="csv-more" class="note"></p>
 
-      <p id="csv-result" class="csv-result"></p>
+      <p id="csv-result" class="result"></p>
 
-      <div class="csv-actions">
-        <button type="button" id="csv-cancel" class="btn">Batal</button>
-        <button type="submit" id="csv-import" class="btn primary">Import</button>
+      <div class="actions">
+        <button type="button" id="csv-cancel" class="btn"><span data-i18n="cancel">Cancel</span></button>
+        <button type="submit" id="csv-import" class="btn primary"><span data-i18n="import">Import</span></button>
       </div>
     </form>
   </dialog>

@@ -7,6 +7,7 @@
 pub mod csv;
 pub mod exif;
 pub mod gcp_list;
+pub mod i18n;
 pub mod geo;
 pub mod orientation;
 pub mod projection;
