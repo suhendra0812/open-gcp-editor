@@ -5,6 +5,8 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Ditambahkan
 - Dukungan orientasi EXIF (nilai 2–8): foto ditampilkan tegak, sedangkan tanda
   disimpan dan diekspor dalam piksel mentah file seperti yang dibaca ODM.
