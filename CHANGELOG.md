@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-16
+
 ### Fixed
 - WebODM plugin: after an upgrade, the browser could keep the previous
   version's scripts and styles with the new page, which hid new buttons such
