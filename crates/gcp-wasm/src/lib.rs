@@ -104,3 +104,16 @@ pub fn orient_point(orientation: u32, raw_w: f64, raw_h: f64, x: f64, y: f64, to
     };
     vec![a, b]
 }
+
+/// Decode a TIFF for display (see `gcp_core::raster::decode_tiff`).
+/// Returns bytes: width (u32 LE), height (u32 LE), then RGBA pixels.
+/// `max_dim` > 0 scales the image down for thumbnails.
+#[wasm_bindgen(js_name = decodeTiff)]
+pub fn decode_tiff(bytes: &[u8], max_dim: u32) -> Result<Vec<u8>, JsError> {
+    let img = gcp_core::raster::decode_tiff(bytes, max_dim).map_err(js_err)?;
+    let mut out = Vec::with_capacity(8 + img.pixels.len());
+    out.extend_from_slice(&img.width.to_le_bytes());
+    out.extend_from_slice(&img.height.to_le_bytes());
+    out.extend_from_slice(&img.pixels);
+    Ok(out)
+}

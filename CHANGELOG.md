@@ -5,6 +5,15 @@ dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Ditambahkan
+- Foto TIFF bisa dibuka dan ditandai di semua browser, termasuk TIFF 16-bit,
+  float, dan multispektral. Dekoder TIFF di WASM (crate `tiff`) mendukung LZW,
+  Deflate, PackBits, dan JPEG, dan data selain 8-bit di-stretch (persentil
+  2–98) agar terlihat. Thumbnail TIFF dibuat di browser bila perlu.
+
+### Diubah
+- Ukuran zip plugin naik dari sekitar 200 KB ke sekitar 310 KB karena dekoder TIFF.
+
 ## [0.5.0] - 2026-12-16
 
 ### Ditambahkan

@@ -323,8 +323,62 @@ function imageUrl(img) {
 
 const thumbUrl = (img) => img.thumb ?? imageUrl(img);
 
+// ---------- TIFF: decoded in WASM, since most browsers cannot show TIFF ----------
+
+const isTiff = (name) => /\.tiff?$/i.test(name);
+const TIFF_THUMB_SIZE = 320;
+
+async function imageBytes(img) {
+  if (img.file) return new Uint8Array(await img.file.arrayBuffer());
+  const res = await fetch(img.url, { credentials: 'same-origin' });
+  if (!res.ok) throw new Error(`Foto tidak bisa diunduh (${res.status}).`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Decode a TIFF to ImageData in the raw pixel grid (no EXIF rotation). */
+async function decodeTiff(img, maxDim) {
+  const out = core.decodeTiff(await imageBytes(img), maxDim);
+  const head = new DataView(out.buffer, out.byteOffset, 8);
+  const w = head.getUint32(0, true);
+  const h = head.getUint32(4, true);
+  return new ImageData(new Uint8ClampedArray(out.buffer, out.byteOffset + 8, w * h * 4), w, h);
+}
+
+// Thumbnails are decoded one at a time so the page stays responsive.
+let tiffThumbQueue = Promise.resolve();
+
+/** Object URL of a PNG thumbnail of a TIFF, made once per image. */
+function tiffThumb(img) {
+  img.thumbJob ??= (tiffThumbQueue = tiffThumbQueue.then(async () => {
+    const data = await decodeTiff(img, TIFF_THUMB_SIZE);
+    const c = document.createElement('canvas');
+    c.width = data.width;
+    c.height = data.height;
+    c.getContext('2d').putImageData(data, 0, 0);
+    const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/png'));
+    img.thumb = URL.createObjectURL(blob);
+    return img.thumb;
+  }));
+  return img.thumbJob;
+}
+
+/** Set a thumbnail <img>, decoding TIFFs when the browser cannot show them. */
+function setThumb(el, name) {
+  const img = state.images.get(name);
+  const fallback = () => tiffThumb(img).then((url) => { el.src = url; }, (e) => console.warn(name, e));
+  if (!isTiff(name)) el.src = thumbUrl(img);
+  else if (img.thumb) {
+    el.src = img.thumb;
+    // a WebODM thumbnail the server could not make: decode it here instead
+    if (!img.thumb.startsWith('blob:')) el.onerror = () => { el.onerror = null; img.thumb = null; fallback(); };
+  } else fallback();
+}
+
 function clearImages() {
-  for (const img of state.images.values()) if (img.file && img.url) URL.revokeObjectURL(img.url);
+  for (const img of state.images.values()) {
+    if (img.file && img.url) URL.revokeObjectURL(img.url);
+    if (img.thumb?.startsWith('blob:')) URL.revokeObjectURL(img.thumb);
+  }
   state.images.clear();
   state.activeImage = null;
   viewer.clear();
@@ -559,7 +613,7 @@ function renderThumbs() {
     const img = document.createElement('img');
     img.loading = 'lazy';
     img.decoding = 'async';
-    img.src = thumbUrl(state.images.get(name));
+    setThumb(img, name);
     const label = document.createElement('div');
     label.className = 'label';
     label.innerHTML = '<span></span><span></span>';
@@ -813,15 +867,18 @@ const viewer = (() => {
   // The browser draws photos upright per EXIF orientation; marks are stored in
   // raw (stored) pixels, which is what ODM/OpenSfM read. `orient` converts.
   let orient = { o: 1, w: 0, h: 0 };
+  let size = { w: 0, h: 0 }; // displayed size
   let view = { s: 1, ox: 0, oy: 0 }; // screen = displayed image * s + offset
+  // decoded TIFFs are ImageBitmaps holding raw pixels: free them when replaced
+  const release = () => { if (img instanceof ImageBitmap) img.close(); };
   const toDisplay = (x, y) => (orient.o === 1 ? [x, y] : core.orientPoint(orient.o, orient.w, orient.h, x, y, false));
   const toRaw = (u, v) => (orient.o === 1 ? [u, v] : core.orientPoint(orient.o, orient.w, orient.h, u, v, true));
   let drag = null;
 
   function fit() {
     if (!img) return;
-    const s = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
-    view = { s, ox: (canvas.width - img.naturalWidth * s) / 2, oy: (canvas.height - img.naturalHeight * s) / 2 };
+    const s = Math.min(canvas.width / size.w, canvas.height / size.h);
+    view = { s, ox: (canvas.width - size.w * s) / 2, oy: (canvas.height - size.h * s) / 2 };
   }
 
   function resize() {
@@ -894,7 +951,7 @@ const viewer = (() => {
     const [x, y] = toCanvas(e);
     const u = (x - view.ox) / view.s;
     const v = (y - view.oy) / view.s;
-    if (u >= 0 && v >= 0 && u <= img.naturalWidth && v <= img.naturalHeight) setMark(...toRaw(u, v));
+    if (u >= 0 && v >= 0 && u <= size.w && v <= size.h) setMark(...toRaw(u, v));
   });
   canvas.addEventListener('dblclick', () => { fit(); draw(); });
 
@@ -902,21 +959,30 @@ const viewer = (() => {
 
   return {
     draw,
-    clear() { img = null; draw(); },
+    clear() { release(); img = null; draw(); },
     /** Upright display orientation in effect for the current photo (1 = none). */
     get orientation() { return img ? orient.o : 1; },
-    /** `meta`: EXIF `{orientation, width, height}` of the photo (raw size). */
-    async show(url, meta = {}) {
-      const el = new Image();
-      el.src = url;
-      await el.decode();
-      const dw = el.naturalWidth;
-      const dh = el.naturalHeight;
-      let o = meta.orientation ?? 1;
+    /**
+     * Show an image URL (drawn upright by the browser per EXIF orientation) or
+     * an ImageBitmap of decoded raw pixels (`meta.decoded`: never rotated).
+     * `meta`: EXIF `{orientation, width, height}` of the photo (raw size).
+     */
+    async show(source, meta = {}) {
+      let el = source;
+      if (typeof source === 'string') {
+        el = new Image();
+        el.src = source;
+        await el.decode();
+      }
+      const dw = el.naturalWidth ?? el.width;
+      const dh = el.naturalHeight ?? el.height;
+      size = { w: dw, h: dh };
+      let o = meta.decoded ? 1 : meta.orientation ?? 1;
       const swaps = o >= 5 && o <= 8;
       // A browser that did not rotate shows the raw size for a 90° orientation.
       if (swaps && dw === meta.width && dh === meta.height && dw !== dh) o = 1;
       orient = swaps && o !== 1 ? { o, w: dh, h: dw } : { o, w: dw, h: dh };
+      if (img !== el) release();
       img = el;
       fit();
       draw();
@@ -929,7 +995,15 @@ async function openImage(name) {
   showTab('photo');
   renderAll();
   const img = state.images.get(name);
-  await viewer.show(imageUrl(img), img);
+  if (isTiff(name)) {
+    setStatus(`Membuka TIFF ${name}…`);
+    const bitmap = await createImageBitmap(await decodeTiff(img, 0));
+    if (state.activeImage !== name) return; // another photo was opened meanwhile
+    await viewer.show(bitmap, { ...img, decoded: true });
+    setStatus(`${name}: ${bitmap.width} × ${bitmap.height} piksel (TIFF).`);
+  } else {
+    await viewer.show(imageUrl(img), img);
+  }
   updateViewerBar();
 }
 

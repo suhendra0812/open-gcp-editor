@@ -10,6 +10,7 @@ pub mod gcp_list;
 pub mod geo;
 pub mod orientation;
 pub mod projection;
+pub mod raster;
 
 use serde::{Deserialize, Serialize};
 

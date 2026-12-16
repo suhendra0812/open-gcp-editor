@@ -116,6 +116,22 @@ yang login, dan hanya task berisi foto yang ditampilkan.
   disk. Tanpa restart, editor versi baru tampil tetapi endpoint daftar foto
   belum ada, dan editor menampilkan pesan "Endpoint plugin … belum aktif".
 
+### Foto TIFF
+
+Foto TIFF (misalnya band kamera multispektral, termal, atau RGB 16-bit) didekode
+di browser oleh WASM, karena kebanyakan browser tidak bisa menampilkan TIFF.
+
+- Didukung: 8/16/32-bit, integer atau float; tanpa kompresi, LZW, Deflate,
+  PackBits, dan JPEG. Dengan 1–2 sampel per piksel tampil abu-abu; dengan 3
+  sampel atau lebih, tiga sampel pertama menjadi RGB.
+- Data selain 8-bit di-stretch antara persentil 2 dan 98 agar terlihat;
+  nilai pikselnya sendiri tidak berubah.
+- Foto TIFF ditampilkan dalam grid piksel mentah, tanpa diputar menurut tag
+  Orientation, sehingga tanda langsung cocok dengan yang dibaca ODM.
+- Thumbnail dibuat satu per satu di browser. Untuk task WebODM, thumbnail dari
+  server dipakai lebih dulu, dan TIFF baru didekode di browser kalau server
+  tidak bisa membuatnya (ini perlu mengunduh file TIFF utuh).
+
 ### Orientasi foto (EXIF)
 
 Foto dengan tag EXIF Orientation selain 1 (diputar atau dicerminkan, umum pada
@@ -177,7 +193,6 @@ zip plugin, lalu menerbitkan GitHub Release berisi `open-gcp-editor-vX.Y.Z.zip`.
 
 ## Rencana berikutnya
 
-- Menampilkan foto TIFF/GeoTIFF di penampil foto
 - Deteksi target GCP otomatis (classifier dilatih sendiri)
 - Build desktop dengan Tauri dari folder `web/` yang sama
 
