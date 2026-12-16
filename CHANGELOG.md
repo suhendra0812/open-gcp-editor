@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-16
+
 ### Added
 - Target suggestions: opening a photo for an unmarked GCP estimates where the
   GCP should be (GPS, height above take-off, gimbal heading and pitch, focal
