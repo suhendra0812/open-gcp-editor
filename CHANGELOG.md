@@ -6,6 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- The GCP list in the side panel can be resized by dragging the line above
+  its heading (upward) or above the export options (downward). By default it keeps at least three rows visible and the
+  side panel scrolls instead, with the export button always in view.
 - Releases include `SHA256SUMS` with the checksum of every asset, signed with
   GPG (`SHA256SUMS.asc`) when the release key is set up. See
   `docs/desktop.md` for verifying a download.

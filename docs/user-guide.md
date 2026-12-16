@@ -144,7 +144,10 @@ on the WGS84 ellipsoid. The choice is remembered in the browser.
 
 Drag the edge between the side panel and the map/photo to make the panel
 wider or narrower, and the top edge of the photo strip to make the thumbnails
-bigger or smaller (the map or photo takes the rest). Once a handle has focus,
+bigger or smaller (the map or photo takes the rest). In the side panel, the GCP
+list has a line above its heading, which grows the list upward, and a line
+above **Export projection**, which grows it downward; the side panel scrolls
+when it no longer fits, and the export button stays at its bottom. Once a handle has focus,
 the arrow keys move it too (Shift for bigger steps), and a double-click or
 Enter puts it back to its default size. The sizes are remembered in the
 browser.

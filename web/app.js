@@ -1541,7 +1541,21 @@ const PANES = {
   rail: { el: 'split-rail', prop: '--rail', min: 220, max: () => Math.max(220, Math.min(640, innerWidth * 0.5)) },
   // thumbnail width in px: the strip is about 2/3 of it plus the label tall
   strip: { el: 'split-strip', prop: '--thumb', min: 96, max: () => Math.max(96, innerHeight * 0.45 * 1.5) },
+  // GCP checklist height in px; two handles, above its heading and above the export options
+  gcps: { el: 'split-gcps', prop: '--gcps', min: 64, max: () => Math.max(64, innerHeight * 0.8) },
 };
+// The drag handles: which pane each resizes, the new size from a pointer move (dx, dy),
+// and which arrow keys grow it.
+const HANDLES = [
+  { el: 'split-rail', key: 'rail', cursor: 'col', drag: (s, dx) => s.size + dx, grow: { ArrowRight: 1, ArrowLeft: -1 } },
+  // dragging up makes the strip taller
+  { el: 'split-strip', key: 'strip', cursor: 'row', drag: (s, dx, dy) => s.size - dy * 1.5, grow: { ArrowUp: 1, ArrowDown: -1 } },
+  // the line above the export options: down makes the list taller
+  { el: 'split-gcps', key: 'gcps', cursor: 'row', drag: (s, dx, dy) => s.size + dy, grow: { ArrowDown: 1, ArrowUp: -1 } },
+  // the line above the list's heading: up makes the list taller, and the rail scrolls
+  // along so the list's bottom stays put and its top follows the pointer
+  { el: 'split-gcps-top', key: 'gcps', cursor: 'row', drag: (s, dx, dy) => s.size - dy, grow: { ArrowUp: 1, ArrowDown: -1 }, anchorBottom: true },
+];
 
 const layout = (() => {
   try { return JSON.parse(localStorage.getItem(LAYOUT_KEY)) ?? {}; } catch { return {}; }
@@ -1550,14 +1564,16 @@ const layout = (() => {
 function paneSize(key) {
   const v = parseFloat(getComputedStyle($(PANES[key].el)).getPropertyValue(PANES[key].prop));
   if (!Number.isNaN(v)) return v;
-  return key === 'rail' ? $('split-rail').previousElementSibling.getBoundingClientRect().width
-    : document.querySelector('.thumb')?.getBoundingClientRect().width ?? 180;
+  if (key === 'rail') return $('split-rail').previousElementSibling.getBoundingClientRect().width;
+  if (key === 'gcps') return $('gcp-list').getBoundingClientRect().height;
+  return document.querySelector('.thumb')?.getBoundingClientRect().width ?? 180;
 }
 
 /** Set (or with null, reset) a pane size; it is kept for the next visit. */
 function setPaneSize(key, px) {
-  const { el, prop, min, max } = PANES[key];
+  const { prop, min, max } = PANES[key];
   const root = document.documentElement.style;
+  document.documentElement.classList.toggle(`sized-${key}`, px !== null);
   if (px === null) {
     root.removeProperty(prop);
     delete layout[key];
@@ -1568,23 +1584,28 @@ function setPaneSize(key, px) {
   }
   localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
   const now = Math.round(paneSize(key));
-  Object.assign($(el), { ariaValueNow: String(now), ariaValueMin: String(min), ariaValueMax: String(Math.round(max())) });
+  for (const h of HANDLES.filter((x) => x.key === key)) {
+    Object.assign($(h.el), { ariaValueNow: String(now), ariaValueMin: String(min), ariaValueMax: String(Math.round(max())) });
+  }
 }
 
-for (const [key, pane] of Object.entries(PANES)) {
-  const handle = $(pane.el);
-  const horizontal = key === 'rail';
-  if (layout[key]) setPaneSize(key, layout[key]);
+for (const h of HANDLES) {
+  const handle = $(h.el);
+  const pane = PANES[h.key];
+  const rail = handle.closest('.rail');
+  /** Resize, keeping the list's bottom edge in place for a handle above it. */
+  const resize = (px, from = paneSize(h.key), scroll = rail?.scrollTop) => {
+    setPaneSize(h.key, px);
+    if (h.anchorBottom && rail) rail.scrollTop = scroll + (paneSize(h.key) - from);
+  };
   handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
-    const start = { x: e.clientX, y: e.clientY, size: paneSize(key) };
-    document.body.classList.add(horizontal ? 'resizing-col' : 'resizing-row');
+    const start = { x: e.clientX, y: e.clientY, size: paneSize(h.key), scroll: rail?.scrollTop };
+    document.body.classList.add(`resizing-${h.cursor}`);
     handle.classList.add('dragging');
-    const move = (ev) => setPaneSize(key, horizontal
-      ? start.size + (ev.clientX - start.x)
-      : start.size + (start.y - ev.clientY) * 1.5); // dragging up makes the strip taller
+    const move = (ev) => resize(h.drag(start, ev.clientX - start.x, ev.clientY - start.y), start.size, start.scroll);
     const end = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', end);
@@ -1596,19 +1617,19 @@ for (const [key, pane] of Object.entries(PANES)) {
     handle.addEventListener('pointerup', end);
     handle.addEventListener('pointercancel', end);
   });
-  handle.addEventListener('dblclick', () => setPaneSize(key, null));
+  handle.addEventListener('dblclick', () => setPaneSize(h.key, null));
   handle.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 64 : 16;
-    const grow = horizontal ? { ArrowRight: 1, ArrowLeft: -1 } : { ArrowUp: 1, ArrowDown: -1 };
-    if (e.key in grow) setPaneSize(key, paneSize(key) + grow[e.key] * step);
-    else if (e.key === 'Home') setPaneSize(key, pane.min);
-    else if (e.key === 'End') setPaneSize(key, pane.max());
-    else if (e.key === 'Enter' || e.key === 'Escape') setPaneSize(key, null);
+    if (e.key in h.grow) resize(paneSize(h.key) + h.grow[e.key] * step);
+    else if (e.key === 'Home') resize(pane.min);
+    else if (e.key === 'End') resize(pane.max());
+    else if (e.key === 'Enter' || e.key === 'Escape') setPaneSize(h.key, null);
     else return;
     e.preventDefault();
     e.stopPropagation(); // not the photo shortcuts (Enter accepts a suggestion)
   });
 }
+for (const key of Object.keys(PANES)) if (layout[key]) setPaneSize(key, layout[key]);
 
 // ---------- language ----------
 

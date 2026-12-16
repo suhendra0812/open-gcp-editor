@@ -61,7 +61,7 @@ body.resizing-row { cursor: row-resize; user-select: none; }
 /* ---------- rail ---------- */
 
 .rail {
-  display: flex; flex-direction: column; min-height: 0;
+  display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
   background: var(--surface); border-right: 1px solid var(--line);
 }
 .rail-head {
@@ -85,8 +85,15 @@ body.resizing-row { cursor: row-resize; user-select: none; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .split .btn { padding-inline: 6px; white-space: nowrap; }
 
-.gcps { flex: 1; min-height: 120px; grid-template-rows: auto minmax(0, 1fr); border-bottom: 0; }
-.rail-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+/* The checklist fills the rail, but keeps about three rows; the rail scrolls when it cannot.
+   Once resized by hand (html.sized-gcps) it keeps exactly that height. */
+.gcps { position: relative; flex: 1 0 0; min-height: 196px; grid-template-rows: auto minmax(0, 1fr); border-bottom: 0; }
+.sized-gcps .gcps { flex: none; min-height: 0; }
+.sized-gcps .gcps .gcp-list { height: var(--gcps); min-height: 0; max-height: none; }
+.rail-foot {
+  position: sticky; bottom: 0; z-index: 2; background: var(--surface);
+  padding: 12px 16px; border-top: 1px solid var(--line); display: grid; gap: 8px;
+}
 .rail-foot .note { margin: 0; font-size: 12px; color: var(--ink-soft); }
 .rail-foot .note.error { color: var(--danger); }
 .rail-foot .btn { width: 100%; }
@@ -272,7 +279,7 @@ body.resizing-row { cursor: row-resize; user-select: none; }
   .block { grid-template-columns: minmax(0, 1fr); }
   .gcps { min-height: 0; }
   .gcp-list { max-height: 30vh; }
-  .rail-foot { position: sticky; bottom: 0; z-index: 500; background: var(--surface); }
+  .rail-foot { z-index: 500; }
   .work { grid-template-rows: auto 62vh auto auto auto; }
   .viewer-title { order: 3; flex-basis: 100%; }
   :root { --thumb-auto: 128px; }
