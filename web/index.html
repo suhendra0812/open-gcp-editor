@@ -29,7 +29,7 @@
           </label>
           <label class="btn" data-i18n-title="openListTitle">
             <span data-i18n="openList">Open gcp_list.txt</span>
-            <input type="file" id="gcplist-file" accept=".txt" hidden>
+            <input type="file" id="gcplist-file" accept=".txt" multiple hidden>
           </label>
         </div>
         <label class="field">
@@ -79,6 +79,13 @@
       </section>
 
       <footer class="rail-foot">
+        <label class="field"><span data-i18n="exportProjection">Export projection</span>
+          <select id="export-projection"></select>
+        </label>
+        <label class="field" id="export-custom-field" hidden><span data-i18n="exportProjectionCustom">Projection for the export</span>
+          <input id="export-projection-custom" list="projection-presets" data-i18n-placeholder="projectionPlaceholder" spellcheck="false">
+        </label>
+        <p id="export-projection-note" class="note"></p>
         <button id="export" class="btn primary" disabled><span data-i18n="exportList">Export gcp_list.txt</span></button>
       </footer>
     </aside>
@@ -137,6 +144,12 @@
         <label class="field"><span data-i18n="yLabel">Y (northing / latitude)</span> <input id="gcp-y" type="number" step="any" required></label>
         <label class="field"><span data-i18n="zLabel">Z (elevation)</span> <input id="gcp-z" type="number" step="any" value="0" required></label>
       </div>
+      <fieldset class="kind-field">
+        <legend data-i18n="pointType">Type</legend>
+        <label class="field check"><input type="radio" name="gcp-kind" id="gcp-kind-gcp" value="gcp" checked> <span data-i18n="typeGcp">Ground control point (GCP)</span></label>
+        <label class="field check"><input type="radio" name="gcp-kind" id="gcp-kind-icp" value="icp"> <span data-i18n="typeIcp">Independent check point (ICP)</span></label>
+        <p class="note" data-i18n="typeNote"></p>
+      </fieldset>
       <p id="gcp-info" class="note"></p>
       <p id="gcp-error" class="result error" hidden></p>
       <div class="actions">

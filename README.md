@@ -143,7 +143,30 @@ a strip below it.
    yourself. Mark each GCP on at least 3 photos: its target icon fills a
    quarter per photo and turns green at three.
 6. **Export gcp_list.txt** and upload it with the photos when creating a task in
-   WebODM.
+   WebODM. **Export projection** picks the coordinate system of the file:
+   - **Same as the photos** (default): the WGS 84 / UTM zone around the
+     geotagged photos, e.g. `EPSG:32748`, the system ODM writes its outputs
+     in. Without geotagged photos the GCP projection is used.
+   - **Same as the GCP coordinates**: the projection set above, unchanged.
+   - **WGS 84 longitude/latitude** (`EPSG:4326`), or **Other…** for any
+     supported projection (see [Projections](#supported-projections)).
+
+   X and Y are converted; Z is written as it is, since every supported
+   system is on the WGS84 ellipsoid. The choice is remembered in the browser.
+
+### Check points (ICP)
+
+Each point is a **GCP** (ground control point) or an **ICP** (independent
+check point). Click the small `GCP`/`ICP` tag next to a point in the
+checklist to switch it, or pick the type in the point's edit dialog. Check
+points are shown as diamonds in the checklist and on the map.
+
+ODM uses every point in `gcp_list.txt` as control, so check points are left
+out of it. **Export** saves them to `icp_list.txt` instead, in the same
+format, to measure the accuracy of the result against points that did not
+shape it. To continue later, pick `gcp_list.txt` and `icp_list.txt` together
+in **Open gcp_list.txt**: points from a file named like `icp_list.txt` open
+as check points.
 
 Work is saved in the browser (localStorage), but photos have to be added again
 after the page is reopened.

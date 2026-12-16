@@ -65,6 +65,21 @@ pub fn wgs84_to_projection(projection: &str, lon: f64, lat: f64) -> Result<Strin
     json(&p.from_wgs84(lon, lat))
 }
 
+/// `EPSG:326zz` / `EPSG:327zz` of the UTM zone around a WGS84 point, or "".
+#[wasm_bindgen(js_name = utmEpsg)]
+pub fn utm_epsg(lon: f64, lat: f64) -> String {
+    gcp_core::projection::utm_epsg(lon, lat).unwrap_or_default()
+}
+
+/// GCPs (JSON `Gcp[]`) moved from projection `from` to `to`. Returns `Gcp[]`.
+#[wasm_bindgen(js_name = reprojectGcps)]
+pub fn reproject_gcps(from: &str, to: &str, gcps_json: &str) -> Result<String, JsError> {
+    let from = Projection::parse(from).map_err(js_err)?;
+    let to = Projection::parse(to).map_err(js_err)?;
+    let gcps: Vec<Gcp> = serde_json::from_str(gcps_json).map_err(js_err)?;
+    json(&gcp_core::projection::reproject(&gcps, &from, &to))
+}
+
 /// Read EXIF GPS, size and camera metadata from the first bytes of an image.
 /// Returns `{gps: {lon, lat, alt} | null, width, height, orientation,
 /// camera: {focal_35mm, yaw, pitch, relative_alt}}`.

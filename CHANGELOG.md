@@ -6,6 +6,15 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- Export projection: `gcp_list.txt` (and `icp_list.txt`) are written by
+  default in the WGS 84 / UTM zone of the geotagged photos, the system ODM
+  outputs in, with X/Y converted from the GCP projection. The GCP
+  projection, WGS 84 or another supported projection can be picked instead.
+- Independent check points (ICP): each point can be a GCP or an ICP, from a
+  tag in the checklist or the edit dialog; ICPs are drawn as diamonds. ICPs
+  are left out of `gcp_list.txt` (ODM would use them as control) and exported
+  to `icp_list.txt` in the same format. **Open gcp_list.txt** takes both
+  files at once and opens points from `icp_list.txt` as ICPs.
 - The side panel and the photo strip can be resized by dragging their edge
   (or with the arrow keys once focused); double-click resets them. The sizes
   are kept for the next visit.

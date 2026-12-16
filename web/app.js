@@ -238,13 +238,28 @@ $('csv-projection').addEventListener('input', csvGuard(updateCsvPreview));
 $('csv-cancel').addEventListener('click', () => $('csv-dialog').close());
 $('csv-form').addEventListener('submit', guard(importCsv));
 
-async function loadGcpList(file) {
-  const list = call(core.parseGcpList, await file.text());
-  $('projection').value = list.projection;
-  state.observations = list.observations;
-  setGcps(list.gcps, list.projection);
+/** A list of check points, as exported next to gcp_list.txt. */
+const isIcpList = (fileName) => /icp|check/i.test(fileName);
+
+/**
+ * Open gcp_list.txt, and icp_list.txt with it when both are picked: points
+ * from a file named like icp_list.txt become independent check points.
+ */
+async function loadGcpList(files) {
+  const lists = await Promise.all(files.map(async (f) => ({
+    icp: isIcpList(f.name), name: f.name, ...call(core.parseGcpList, await f.text()),
+  })));
+  const projection = lists[0].projection;
+  const other = lists.find((l) => l.projection !== projection);
+  if (other) throw new Error(t('listProjections', lists[0].name, projection, other.name, other.projection));
+  const gcps = new Map();
+  for (const l of lists) for (const g of l.gcps) gcps.set(g.name, l.icp ? { ...g, icp: true } : g);
+  $('projection').value = projection;
+  state.observations = lists.flatMap((l) => l.observations);
+  setGcps([...gcps.values()], projection);
   map.fit();
-  setStatus(() => t('listOpened', list.gcps.length, list.observations.length));
+  const icps = [...gcps.values()].filter((g) => g.icp).length;
+  setStatus(() => t('listOpened', gcps.size - icps, state.observations.length) + (icps ? ` ${t('icpsOpened', icps)}` : ''));
 }
 
 function changeProjection() {
@@ -574,24 +589,113 @@ function removeMark() {
   renderAll();
 }
 
-async function exportList() {
-  const projection = $('projection').value.trim();
-  const text = core.exportGcpList(projection, JSON.stringify(state.gcps), JSON.stringify(state.observations));
-  let savedTo = null;
+// ---------- export projection: the photos' UTM zone unless the user picks another ----------
+
+const EXPORT_KEY = 'open-gcp-editor:export';
+const exportChoice = (() => {
+  try { return { choice: 'photos', custom: '', ...JSON.parse(localStorage.getItem(EXPORT_KEY)) }; } catch { return { choice: 'photos', custom: '' }; }
+})();
+
+/** The WGS 84 / UTM zone around the geotagged photos: the system ODM writes its outputs in. */
+function photosProjection() {
+  const pts = [...state.images.values()].filter((i) => i.lon !== undefined);
+  if (!pts.length) return null;
+  const mean = (k) => pts.reduce((s, i) => s + i[k], 0) / pts.length;
+  return core.utmEpsg(mean('lon'), mean('lat')) || null;
+}
+
+/** Projection gcp_list.txt is written in, or '' when there is none yet. */
+function exportProjection() {
+  switch (exportChoice.choice) {
+    case 'gcp': return state.projection;
+    case 'wgs84': return 'EPSG:4326';
+    case 'custom': return exportChoice.custom.trim();
+    default: return photosProjection() ?? state.projection;
+  }
+}
+
+function renderExportProjection() {
+  const photos = photosProjection();
+  const options = [
+    ['photos', photos ? t('projPhotos', photos) : t('projPhotosNone')],
+    ['gcp', t('projGcp', state.projection || '–')],
+    ['wgs84', t('projWgs84')],
+    ['custom', t('projCustom')],
+  ];
+  const select = $('export-projection');
+  select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+  select.value = exportChoice.choice;
+  $('export-custom-field').hidden = exportChoice.choice !== 'custom';
+  $('export-projection-custom').value = exportChoice.custom;
+  const target = exportProjection();
+  let note = '';
+  let bad = false;
+  if (!target) note = exportChoice.choice === 'custom' ? t('projCustomEmpty') : '';
+  else {
+    try {
+      core.checkProjection(target);
+      note = exportChoice.choice === 'photos' && !photos ? t('projFallback', target) : t('projNote', target);
+    } catch (e) {
+      note = e.message;
+      bad = true;
+    }
+  }
+  $('export-projection-note').textContent = note;
+  $('export-projection-note').classList.toggle('error', bad);
+}
+
+function setExportChoice(patch) {
+  Object.assign(exportChoice, patch);
+  localStorage.setItem(EXPORT_KEY, JSON.stringify(exportChoice));
+  renderExportProjection();
+}
+
+/** Save a text file: a native dialog on the desktop, a download in a browser. Null when cancelled. */
+async function saveText(fileName, text) {
   if (DESKTOP) {
     // The desktop app saves through a native dialog: webviews do not all honour <a download>.
-    savedTo = await DESKTOP.core.invoke('save_text', { fileName: 'gcp_list.txt', contents: text });
-    if (!savedTo) return; // cancelled
-  } else {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    a.download = 'gcp_list.txt';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return DESKTOP.core.invoke('save_text', { fileName, contents: text });
   }
-  const perGcp = new Set(state.observations.map((o) => o.gcp)).size;
-  const marks = state.observations.length;
-  setStatus(() => t('exported', marks, perGcp) + (savedTo ? ` ${t('savedTo', savedTo)}` : ''));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return fileName;
+}
+
+/**
+ * Export gcp_list.txt for ODM with the ground control points only, and the
+ * independent check points to icp_list.txt (same format): ODM would use every
+ * point in gcp_list.txt as control, leaving nothing to check the result with.
+ */
+async function exportList() {
+  const projection = exportProjection();
+  if (!state.projection || !projection) throw new Error(t('needProjectionFirst'));
+  core.checkProjection(projection);
+  // Coordinates are stored in the GCP file's projection; convert them when exporting in another.
+  const inExport = (gcps) => (projection === state.projection
+    ? gcps : call(core.reprojectGcps, state.projection, projection, JSON.stringify(gcps)));
+  const icp = new Set(state.gcps.filter((g) => g.icp).map((g) => g.name));
+  const parts = [false, true].map((isIcp) => {
+    const observations = state.observations.filter((o) => icp.has(o.gcp) === isIcp);
+    return {
+      file: isIcp ? 'icp_list.txt' : 'gcp_list.txt',
+      marks: observations.length,
+      points: new Set(observations.map((o) => o.gcp)).size,
+      text: observations.length
+        && core.exportGcpList(projection, JSON.stringify(inExport(state.gcps.filter((g) => icp.has(g.name) === isIcp))), JSON.stringify(observations)),
+    };
+  }).filter((p) => p.marks);
+  const saved = [];
+  for (const p of parts) {
+    const to = await saveText(p.file, p.text);
+    if (to) saved.push({ ...p, to });
+  }
+  if (!saved.length) return; // cancelled
+  setStatus(() => saved.map((p) => (p.file === 'icp_list.txt' ? t('exportedIcp', p.marks, p.points) : t('exported', p.marks, p.points))
+    + (DESKTOP ? ` ${t('savedTo', p.to)}` : '')).join(' ')
+    + (projection === state.projection ? '' : ` ${t('exportedIn', projection)}`));
 }
 
 // ---------- rendering ----------
@@ -608,6 +712,7 @@ function renderGcps() {
     const target = document.createElement('span');
     target.className = 'target';
     target.classList.toggle('done', n >= MARKS_NEEDED);
+    target.classList.toggle('icp', !!g.icp);
     target.style.setProperty('--n', Math.min(n, MARKS_NEEDED));
     const name = document.createElement('span');
     name.className = 'gcp-name';
@@ -615,7 +720,15 @@ function renderGcps() {
     const count = document.createElement('span');
     count.className = 'gcp-count';
     count.textContent = t('marksOf', n);
-    li.append(target, name, count);
+    const kind = document.createElement('button');
+    kind.type = 'button';
+    kind.className = 'kind';
+    kind.classList.toggle('icp', !!g.icp);
+    kind.textContent = g.icp ? 'ICP' : 'GCP';
+    kind.title = t(g.icp ? 'kindIcpTitle' : 'kindGcpTitle');
+    kind.setAttribute('aria-pressed', String(!!g.icp));
+    kind.onclick = (e) => { e.stopPropagation(); setKind(g.name, !g.icp); };
+    li.append(target, name, kind, count);
     li.title = `${g.x}, ${g.y}, ${g.z}`;
     li.classList.toggle('active', g.name === state.activeGcp);
     li.onclick = () => { state.activeGcp = g.name; renderAll(); map.panToActive(); };
@@ -672,6 +785,7 @@ function renderAll() {
   map.draw();
   updateViewerBar();
   $('export').disabled = !state.observations.length;
+  renderExportProjection();
   $('images-clear').disabled = !state.images.size;
   $('photo-summary').textContent = state.images.size ? t('photoCount', state.images.size) : '';
   $('remove-mark').disabled = !findObs(state.activeGcp, state.activeImage);
@@ -729,6 +843,7 @@ function openGcpDialog(gcp, isNew) {
   $('gcp-x').value = gcp.x;
   $('gcp-y').value = gcp.y;
   $('gcp-z').value = gcp.z;
+  $(gcp.icp ? 'gcp-kind-icp' : 'gcp-kind-gcp').checked = true;
   $('gcp-delete').hidden = isNew;
   const n = state.observations.filter((o) => o.gcp === gcp.name).length;
   $('gcp-info').textContent = t('gcpInfo', state.projection) + (isNew ? t('gcpInfoNew') : t('gcpInfoMarks', n));
@@ -757,7 +872,7 @@ function saveGcp() {
   if (state.gcps.some((g) => g.name === name && g.name !== editingGcp)) {
     throw new Error(t('nameTaken', name));
   }
-  const gcp = { name, x, y, z };
+  const gcp = { name, x, y, z, ...($('gcp-kind-icp').checked && { icp: true }) };
   let gcps;
   if (editingGcp === null) {
     gcps = [...state.gcps, gcp];
@@ -769,6 +884,17 @@ function saveGcp() {
   const key = editingGcp === null ? 'gcpAdded' : 'gcpSaved';
   setGcps(gcps, state.projection);
   setStatus(() => t(key, name));
+}
+
+/** Make a point a ground control point (`icp` false) or an independent check point. */
+function setKind(name, icp) {
+  const gcps = state.gcps.map((g) => {
+    if (g.name !== name) return g;
+    const { icp: _, ...rest } = g;
+    return icp ? { ...rest, icp: true } : rest;
+  });
+  setGcps(gcps, state.projection);
+  setStatus(() => t(icp ? 'madeIcp' : 'madeGcp', name));
 }
 
 function deleteGcp() {
@@ -818,9 +944,10 @@ const map = (() => {
   function relabel() {
     layers?.remove();
     layers = L.control.layers({ [t('basemapStreets')]: osm, [t('basemapImagery')]: imagery }, null, { position: 'topright' }).addTo(m);
-    legendBox.replaceChildren(...[COLOR.none, COLOR.few, COLOR.ok, COLOR.near, COLOR.image].flatMap((c, i) => {
+    legendBox.replaceChildren(...[COLOR.none, COLOR.few, COLOR.ok, COLOR.near, COLOR.image, null].flatMap((c, i) => {
       const dot = document.createElement('i');
-      dot.style.background = c;
+      if (c) dot.style.background = c;
+      else { dot.className = 'diamond'; dot.style.background = COLOR.ok; } // check point
       return [...(i ? [document.createElement('br')] : []), dot, t('legend')[i]];
     }));
   }
@@ -865,10 +992,19 @@ const map = (() => {
           radius: Number($('radius').value) || 200, color: COLOR.near, weight: 1, dashArray: '4 4', fill: false, interactive: false,
         }).addTo(gcpLayer);
       }
-      L.circleMarker(latLng, {
-        radius: active ? 9 : 7, weight: active ? 3 : 2, color: active ? '#1b2a35' : '#fff', fillOpacity: 1,
-        fillColor: n === 0 ? COLOR.none : n < 3 ? COLOR.few : COLOR.ok,
-      })
+      const fill = n === 0 ? COLOR.none : n < 3 ? COLOR.few : COLOR.ok;
+      const size = active ? 16 : 13;
+      (g.icp
+        ? L.marker(latLng, {
+          icon: L.divIcon({
+            className: `icp-pin${active ? ' active' : ''}`, iconSize: [size, size], html: '',
+          }),
+          keyboard: false,
+        }).on('add', (e) => e.target.getElement()?.style.setProperty('--fill', fill))
+        : L.circleMarker(latLng, {
+          radius: active ? 9 : 7, weight: active ? 3 : 2, color: active ? '#1b2a35' : '#fff', fillOpacity: 1,
+          fillColor: fill,
+        }))
         .bindTooltip(g.name, { permanent: true, direction: 'right', offset: [8, 0], className: 'gcp-label' })
         .on('click', (e) => {
           if (adding) return;
@@ -1371,13 +1507,15 @@ const onFile = (id, fn) => $(id).addEventListener('change', guard(async (e) => {
   if (files.length) await fn(files);
 }));
 onFile('gcp-file', ([f]) => loadGcpFile(f));
-onFile('gcplist-file', ([f]) => loadGcpList(f));
+onFile('gcplist-file', loadGcpList);
 onFile('image-files', addImages);
 onFile('image-folder', addImages);
 $('images-clear').addEventListener('click', guard(clearAllImages));
 $('projection').addEventListener('change', guard(changeProjection));
 $('radius').addEventListener('change', guard(renderAll));
 $('export').addEventListener('click', guard(exportList));
+$('export-projection').addEventListener('change', (e) => setExportChoice({ choice: e.target.value }));
+$('export-projection-custom').addEventListener('change', (e) => setExportChoice({ custom: e.target.value }));
 $('remove-mark').addEventListener('click', guard(removeMark));
 $('find-target').addEventListener('click', guard(() => suggestTarget(false)));
 $('find-all').addEventListener('click', guard(findOnAllPhotos));

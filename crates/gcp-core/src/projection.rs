@@ -8,7 +8,7 @@
 //!
 //! Other systems need a full projection library (e.g. the `proj4rs` crate).
 
-use crate::{err, tr, Error};
+use crate::{err, tr, Error, Gcp};
 
 const WGS84_A: f64 = 6_378_137.0;
 const WGS84_F: f64 = 1.0 / 298.257_223_563;
@@ -95,6 +95,34 @@ impl Projection {
             Projection::TransverseMercator(p) => tm_forward(p, lon, lat),
         }
     }
+}
+
+/// `EPSG:326zz` / `EPSG:327zz`: the WGS 84 / UTM zone a WGS84 point lies in,
+/// as ODM uses for its outputs. `None` outside -80°..84° latitude (no UTM).
+pub fn utm_epsg(lon: f64, lat: f64) -> Option<String> {
+    if !lon.is_finite() || !(-80.0..=84.0).contains(&lat) {
+        return None;
+    }
+    let lon = (lon + 180.0).rem_euclid(360.0) - 180.0;
+    let zone = (((lon + 180.0) / 6.0).floor() as u32).min(59) + 1;
+    Some(format!("EPSG:{}", if lat < 0.0 { 32700 } else { 32600 } + zone))
+}
+
+/// GCPs moved from one projection to another (through WGS84), rounded to
+/// 1e-8° or 0.1 mm. Z is kept: every supported system is on the WGS84
+/// ellipsoid, so heights do not change with the projection.
+pub fn reproject(gcps: &[Gcp], from: &Projection, to: &Projection) -> Vec<Gcp> {
+    let round = |v: f64| {
+        let scale = if *to == Projection::Geographic { 1e8 } else { 1e4 };
+        (v * scale).round() / scale
+    };
+    gcps.iter()
+        .map(|g| {
+            let (lon, lat) = from.to_wgs84(g.x, g.y);
+            let (x, y) = to.from_wgs84(lon, lat);
+            Gcp { name: g.name.clone(), x: round(x), y: round(y), z: g.z }
+        })
+        .collect()
 }
 
 fn parse_zone(s: &str) -> Result<u8, Error> {
@@ -294,6 +322,32 @@ mod tests {
         let p = Projection::parse("WGS84 UTM 48S").unwrap();
         let (x, y) = p.from_wgs84(105.0, 0.0);
         assert!((x - 500_000.0).abs() < 1e-6 && (y - 10_000_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn utm_zone_of_a_point() {
+        assert_eq!(utm_epsg(107.19, -6.2812).as_deref(), Some("EPSG:32748")); // West Java
+        assert_eq!(utm_epsg(3.0, 52.0).as_deref(), Some("EPSG:32631"));
+        assert_eq!(utm_epsg(-180.0, 10.0).as_deref(), Some("EPSG:32601"));
+        assert_eq!(utm_epsg(180.0, 10.0).as_deref(), Some("EPSG:32601")); // same meridian as -180
+        assert_eq!(utm_epsg(179.9, -10.0).as_deref(), Some("EPSG:32760"));
+        assert_eq!(utm_epsg(0.0, 85.0), None);
+        assert_eq!(utm_epsg(f64::NAN, 0.0), None);
+    }
+
+    #[test]
+    fn reprojects_gcps_between_systems() {
+        let wgs = Projection::Geographic;
+        let utm = Projection::parse("EPSG:32748").unwrap();
+        let gcps = [Gcp { name: "A".into(), x: 107.15, y: -6.33, z: 25.5 }];
+        let out = reproject(&gcps, &wgs, &utm);
+        // pyproj reference above: 737_847.1140, 9_299_824.0993
+        assert_eq!(out, vec![Gcp { name: "A".into(), x: 737_847.114, y: 9_299_824.0993, z: 25.5 }]);
+        let back = reproject(&out, &utm, &wgs);
+        assert_eq!((back[0].x, back[0].y, back[0].z), (107.15, -6.33, 25.5));
+        let tm3 = Projection::parse("EPSG:23834").unwrap();
+        let t = reproject(&out, &utm, &tm3);
+        assert!((t[0].x - 271_913.7802).abs() < 0.001 && (t[0].y - 800_061.3264).abs() < 0.001, "{t:?}");
     }
 
     #[test]
