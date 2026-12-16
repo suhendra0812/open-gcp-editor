@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
 ### Added
 - Export projection: `gcp_list.txt` (and `icp_list.txt`) are written by
   default in the WGS 84 / UTM zone of the geotagged photos, the system ODM

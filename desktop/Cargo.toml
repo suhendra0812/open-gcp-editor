@@ -1,6 +1,6 @@
 [package]
 name = "open-gcp-editor-desktop"
-version = "0.10.1"
+version = "0.11.0"
 description = "Open GCP Editor as a desktop app"
 edition = "2021"
 license = "AGPL-3.0-or-later"
