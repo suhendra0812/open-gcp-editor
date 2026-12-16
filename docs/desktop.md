@@ -22,6 +22,33 @@ app and choose **Open** the first time. The Windows installer installs for
 the current user, without administrator rights, and uses the WebView2 runtime
 that ships with Windows 10/11.
 
+## Verify a download
+
+Each release also has `SHA256SUMS`, the SHA-256 checksum of every file in
+it, and `SHA256SUMS.asc`, a GPG signature of that list once the release
+key is set up (see [Development](development.md#release-checksums)).
+
+Check a file against the list. On Linux or macOS:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+On Windows (PowerShell), compare the output with the file's line in
+`SHA256SUMS`:
+
+```powershell
+Get-FileHash open-gcp-editor-vX.Y.Z-windows-x64-setup.exe -Algorithm SHA256
+```
+
+To check that the list itself comes from the project, import the release
+key from `docs/release-key.asc` in the repository, then:
+
+```sh
+gpg --import release-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
 ## Build
 
 Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)

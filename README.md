@@ -63,7 +63,7 @@ build and releases.
 ## Roadmap
 
 - Detection of other target shapes (crosses, circles)
-- Signed desktop installers
+- Code-signed desktop installers (Windows, macOS)
 
 ## License
 

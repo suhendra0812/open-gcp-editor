@@ -98,3 +98,37 @@ jobs:
             macOS) cp "$out"/dmg/*.dmg "upload/open-gcp-editor-$v-macos-arm64.dmg" ;;
           esac
           gh release upload "$v" upload/*
+
+  # SHA256SUMS for every asset, signed with GPG when the GPG_PRIVATE_KEY secret is set.
+  # Runs even if one desktop build failed, so the files that were published are covered;
+  # re-running it after a fixed build replaces both files.
+  checksums:
+    needs: [release, desktop]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checksum and sign the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          v="$GITHUB_REF_NAME"
+          mkdir assets && cd assets
+          gh release download "$v" --pattern "open-gcp-editor-$v*"
+          sha256sum open-gcp-editor-* > SHA256SUMS
+          cat SHA256SUMS
+          files=(SHA256SUMS)
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            export GNUPGHOME="$(mktemp -d)"
+            printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+              --passphrase-fd 0 --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
+            gpg --verify SHA256SUMS.asc SHA256SUMS
+            files+=(SHA256SUMS.asc)
+          else
+            echo "::notice::GPG_PRIVATE_KEY is not set: SHA256SUMS is published unsigned."
+          fi
+          gh release upload "$v" "${files[@]}" --clobber

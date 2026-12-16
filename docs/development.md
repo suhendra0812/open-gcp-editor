@@ -84,3 +84,33 @@ tag triggers `release.yml`, which checks that the tag matches the project
 version, builds the plugin zip, and publishes a GitHub Release with
 `open-gcp-editor-vX.Y.Z.zip`. It then builds the desktop app on Windows,
 Linux and macOS and attaches the installers to the same release.
+
+### Release checksums
+
+After the desktop builds, `release.yml` adds `SHA256SUMS` to the release,
+with the SHA-256 checksum of the plugin zip and every installer. It runs
+even when one desktop build failed, and re-running it replaces the file.
+
+To sign the list, create a GPG key for releases (once) and store it as
+repository secrets under **Settings → Secrets and variables → Actions**:
+
+```sh
+gpg --quick-generate-key "Open GCP Editor releases" ed25519 sign 3y
+gpg --armor --export-secret-keys "Open GCP Editor releases"   # GPG_PRIVATE_KEY
+gpg --armor --export "Open GCP Editor releases" > docs/release-key.asc
+```
+
+| Secret | Value |
+| --- | --- |
+| `GPG_PRIVATE_KEY` | The armored private key |
+| `GPG_PASSPHRASE` | Its passphrase (leave unset for a key without one) |
+
+Commit `docs/release-key.asc` so users can verify `SHA256SUMS.asc` (see
+[Desktop app](desktop.md#verify-a-download)). Without the secret,
+`SHA256SUMS` is published unsigned. Keep a backup of the private key
+outside GitHub: secrets cannot be read back.
+
+The installers themselves are not code-signed yet. Windows needs a code
+signing certificate kept in a hardware or cloud key store, and macOS an
+Apple Developer ID; Tauri can sign with either (`bundle.windows.signCommand`,
+`APPLE_CERTIFICATE`) once one is available.

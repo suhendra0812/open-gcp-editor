@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- Releases include `SHA256SUMS` with the checksum of every asset, signed with
+  GPG (`SHA256SUMS.asc`) when the release key is set up. See
+  `docs/desktop.md` for verifying a download.
+
 ### Changed
 - The README is now a short overview; the detailed documentation moved to
   `docs/` (user guide, target suggestions, WebODM plugin, desktop app,
