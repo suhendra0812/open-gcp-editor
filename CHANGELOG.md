@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-16
+
 ### Added
 - **Find on all photos**: looks for the selected GCP's target on every nearby
   photo that is not marked yet, outlines the photos with a suggestion, and
