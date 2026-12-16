@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+- The README is now a short overview; the detailed documentation moved to
+  `docs/` (user guide, target suggestions, WebODM plugin, desktop app,
+  projections, development).
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
