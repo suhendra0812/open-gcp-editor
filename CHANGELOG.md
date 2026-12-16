@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+- CSV import recognises prefixed coordinate columns, such as
+  `esrignss_latitude`, `esrignss_longitude` and `esrignss_altitude` from Esri
+  Field Maps / Survey123 GNSS exports. An exact header (`lat`, `longitude`, …)
+  still wins over a prefixed one.
+
 ## [0.10.1] - 2026-12-16
 
 ### Fixed

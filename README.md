@@ -116,8 +116,10 @@ a strip below it.
      detected, and can be changed;
    - choose the columns for **Name**, **X** (easting/longitude), **Y**
      (northing/latitude) and **Z** (elevation). The first guess comes from the
-     header names (English or Indonesian) or from the column contents. Names
-     can be generated (`GCP1`, `GCP2`, …) and Z can be left out (0);
+     header names (English or Indonesian), also with a prefix such as
+     `esrignss_longitude` or `gps_lat` from GNSS survey apps, or from the
+     column contents. Names can be generated (`GCP1`, `GCP2`, …) and Z can
+     be left out (0);
    - the preview highlights the chosen columns and shows the first point
      converted to latitude/longitude, with a map link. A warning appears when
      X/Y look swapped or the projection looks wrong.

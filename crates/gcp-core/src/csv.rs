@@ -145,6 +145,12 @@ fn normalize(s: &str) -> String {
     s.trim().to_ascii_lowercase().replace([' ', '_', '-', '.'], "")
 }
 
+/// Last word of a header of several words ("esrignss_longitude" → "longitude").
+fn last_word(s: &str) -> Option<String> {
+    let words: Vec<&str> = s.trim().split([' ', '_', '-', '.']).filter(|w| !w.is_empty()).collect();
+    (words.len() > 1).then(|| words[words.len() - 1].to_ascii_lowercase())
+}
+
 fn detect_delimiter(sample: &str) -> Delimiter {
     // ';' and tab win over ',' because ',' may be a decimal separator.
     if sample.contains(';') {
@@ -207,10 +213,13 @@ fn guess_mapping(columns: &[String], rows: &[Vec<String>], has_header: bool) -> 
         // not northing. (A typo in one cell still keeps the column, so the user
         // gets a per-line error instead of a wrong guess.)
         let any_numeric = |c: usize| sample.iter().any(|r| r.get(c).and_then(|v| parse_number(v)).is_some());
+        // An exact header wins; otherwise one whose last word matches, as in
+        // the prefixed fields of GNSS apps ("esrignss_longitude", "gps_lat").
         let find = |names: &[&str], want_numeric: bool| {
-            (0..columns.len()).find(|&c| {
-                names.contains(&normalize(&columns[c]).as_str()) && (!want_numeric || any_numeric(c))
-            })
+            let fits = |c: usize| !want_numeric || any_numeric(c);
+            (0..columns.len())
+                .find(|&c| names.contains(&normalize(&columns[c]).as_str()) && fits(c))
+                .or_else(|| (0..columns.len()).find(|&c| last_word(&columns[c]).is_some_and(|w| names.contains(&w.as_str())) && fits(c)))
         };
         m = ColumnMapping { name: find(NAME, false), x: find(X, true), y: find(Y, true), z: find(Z, true) };
     }
@@ -249,6 +258,18 @@ mod tests {
     fn header_with_any_column_order() {
         let g = parse_gcps("Label,Northing,Easting,Elevation\nP1,9299824.1,737847.1,25.3\n").unwrap();
         assert_eq!(g, vec![Gcp { name: "P1".into(), x: 737847.1, y: 9299824.1, z: 25.3 }]);
+    }
+
+    #[test]
+    fn prefixed_headers_from_gnss_apps() {
+        // Esri Field Maps / Survey123 GNSS fields, among many others.
+        let text = "\u{feff}name,project_name,esrignss_speed,esrignss_h_rms,esrignss_latitude,esrignss_longitude,esrignss_altitude,esrignss_numsats\n\
+                    GCP103,,0.016,0.019,-6.28123783,107.18574261,32.232,27\n";
+        let g = parse_gcps(text).unwrap();
+        assert_eq!(g, vec![Gcp { name: "GCP103".into(), x: 107.18574261, y: -6.28123783, z: 32.232 }]);
+        // An exact header still wins over a prefixed one.
+        let g = parse_gcps("id,gps_lat,gps_lon,lat,lon\nA,1,2,-6.3,107.1\n").unwrap();
+        assert_eq!((g[0].x, g[0].y), (107.1, -6.3));
     }
 
     #[test]
