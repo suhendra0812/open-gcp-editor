@@ -6,6 +6,8 @@ import { t, applyStatic, setLanguage, language, LANGUAGES } from './i18n.js';
 const EXIF_BYTES = 512 * 1024; // EXIF sits at the start of a JPEG
 const MAX_THUMBS = 40;
 const STORAGE_KEY = 'open-gcp-editor:v1';
+// Set in the Tauri desktop app (withGlobalTauri); undefined in a browser or WebODM.
+const DESKTOP = window.__TAURI__;
 
 const state = {
   projection: '',
@@ -430,6 +432,7 @@ async function getTaskImages(tid) {
 
 /** Show the WebODM button only when the editor runs inside WebODM. */
 async function detectWebodm() {
+  if (DESKTOP) return;
   try {
     const projects = await getJson('/api/projects/?ordering=-created_at');
     $('webodm-open').hidden = !Array.isArray(projects);
@@ -569,17 +572,24 @@ function removeMark() {
   renderAll();
 }
 
-function exportList() {
+async function exportList() {
   const projection = $('projection').value.trim();
   const text = core.exportGcpList(projection, JSON.stringify(state.gcps), JSON.stringify(state.observations));
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  a.download = 'gcp_list.txt';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  let savedTo = null;
+  if (DESKTOP) {
+    // The desktop app saves through a native dialog: webviews do not all honour <a download>.
+    savedTo = await DESKTOP.core.invoke('save_text', { fileName: 'gcp_list.txt', contents: text });
+    if (!savedTo) return; // cancelled
+  } else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = 'gcp_list.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   const perGcp = new Set(state.observations.map((o) => o.gcp)).size;
   const marks = state.observations.length;
-  setStatus(() => t('exported', marks, perGcp));
+  setStatus(() => t('exported', marks, perGcp) + (savedTo ? ` ${t('savedTo', savedTo)}` : ''));
 }
 
 // ---------- rendering ----------

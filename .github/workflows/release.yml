@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like v0.2.0 (after scripts/bump-version.ps1) to publish a GitHub
-# release with the WebODM plugin zip attached.
+# release with the WebODM plugin zip and the desktop app installers attached.
 on:
   push:
     tags: ['v*']
@@ -20,8 +20,9 @@ jobs:
           tag="${GITHUB_REF_NAME#v}"
           cargo_version=$(grep -m1 -A3 '^\[workspace.package\]' Cargo.toml | sed -n 's/^version = "\(.*\)"/\1/p')
           manifest_version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' plugin/open-gcp-editor/manifest.json)
-          echo "tag=$tag cargo=$cargo_version manifest=$manifest_version"
-          test "$tag" = "$cargo_version" && test "$tag" = "$manifest_version"
+          desktop_version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -1)
+          echo "tag=$tag cargo=$cargo_version manifest=$manifest_version desktop=$desktop_version"
+          test "$tag" = "$cargo_version" && test "$tag" = "$manifest_version" && test "$tag" = "$desktop_version"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -33,7 +34,11 @@ jobs:
           cargo install wasm-bindgen-cli --version "$version" --locked
 
       - run: cargo test -p gcp-core
-      - run: bash scripts/build-plugin.sh
+      - run: bash scripts/build-plugin.sh --dev
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-pkg
+          path: web/pkg
 
       - name: Publish release
         env:
@@ -43,3 +48,53 @@ jobs:
           notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md)
           gh release create "$GITHUB_REF_NAME" "dist/open-gcp-editor-${GITHUB_REF_NAME}.zip" \
             --title "$GITHUB_REF_NAME" --notes "${notes:-Release $GITHUB_REF_NAME}"
+
+  # The desktop app (Tauri) wraps the same web/ folder; the WASM comes from the job above.
+  desktop:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: ubuntu-22.04
+            bundles: deb,appimage
+          - os: macos-latest
+            bundles: dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-pkg
+          path: web/pkg
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf
+      - name: Build the desktop app
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
+
+      - name: Attach installers to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$GITHUB_REF_NAME"
+          out=desktop/target/release/bundle
+          mkdir upload
+          case "$RUNNER_OS" in
+            Windows) cp "$out"/nsis/*-setup.exe "upload/open-gcp-editor-$v-windows-x64-setup.exe" ;;
+            Linux)
+              cp "$out"/deb/*.deb "upload/open-gcp-editor-$v-linux-amd64.deb"
+              cp "$out"/appimage/*.AppImage "upload/open-gcp-editor-$v-linux-x86_64.AppImage" ;;
+            macOS) cp "$out"/dmg/*.dmg "upload/open-gcp-editor-$v-macos-arm64.dmg" ;;
+          esac
+          gh release upload "$v" upload/*

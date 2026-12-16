@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- Desktop app for Windows, Linux and macOS (Tauri 2), built from the same
+  `web/` folder. **Export gcp_list.txt** opens a native save dialog there.
+  Releases attach the installers (Windows setup, Linux .deb and AppImage,
+  macOS .dmg) next to the plugin zip.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

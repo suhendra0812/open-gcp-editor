@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/gcp-core", "crates/gcp-wasm"]
+exclude = ["desktop"]
 
 [workspace.package]
 version = "0.7.0"

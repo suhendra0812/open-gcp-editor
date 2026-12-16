@@ -1,5 +1,6 @@
 # Set the project version everywhere it lives:
-#   Cargo.toml ([workspace.package] version), Cargo.lock, plugin manifest.json
+#   Cargo.toml ([workspace.package] version), Cargo.lock, plugin manifest.json,
+#   desktop/Cargo.toml and desktop/Cargo.lock (the desktop app)
 #
 #   pwsh scripts/bump-version.ps1 0.2.0
 #
@@ -22,7 +23,15 @@ $text = Get-Content -Raw $manifest
 $new = $text -replace '("version"\s*:\s*")[^"]+(")', "`${1}$Version`${2}"
 Set-Content -NoNewline -LiteralPath $manifest -Value $new
 
+$desktop = Join-Path $root 'desktop/Cargo.toml'
+$text = Get-Content -Raw $desktop
+$new = $text -replace '(?ms)(\[package\].*?^version\s*=\s*")[^"]+(")', "`${1}$Version`${2}"
+Set-Content -NoNewline -LiteralPath $desktop -Value $new
+
 Push-Location $root
-try { cargo metadata --format-version 1 --offline *> $null } finally { Pop-Location }
+try {
+    cargo metadata --format-version 1 --offline *> $null
+    cargo metadata --format-version 1 --offline --manifest-path desktop/Cargo.toml *> $null
+} finally { Pop-Location }
 
 Write-Host "Version set to $Version. Update CHANGELOG.md, then commit and tag v$Version."

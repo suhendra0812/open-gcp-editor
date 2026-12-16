@@ -1,0 +1,23 @@
+[package]
+name = "open-gcp-editor-desktop"
+version = "0.7.0"
+description = "Open GCP Editor as a desktop app"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# A separate workspace: the root workspace (tests, CI, WASM) does not build Tauri.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

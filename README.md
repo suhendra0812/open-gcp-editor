@@ -3,7 +3,8 @@
 An open source editor for marking *ground control points* (GCPs) on drone
 photos and exporting `gcp_list.txt` for [WebODM](https://webodm.org) / ODM.
 The core is written in Rust and runs in the browser as WebAssembly. The editor
-installs as a WebODM plugin from a zip file, and also runs on its own.
+installs as a WebODM plugin from a zip file, runs as a desktop app on
+Windows, Linux and macOS, and also runs in a plain browser.
 
 The interface is available in English and Indonesian (see [Language](#language)).
 
@@ -16,6 +17,7 @@ crates/gcp-core/          Core logic (pure Rust, tested): gcp_list.txt format,
 crates/gcp-wasm/          WebAssembly bindings for the browser (JSON in/out)
 web/                      UI (plain HTML/CSS/JS, no bundler); text in web/i18n.js
 plugin/open-gcp-editor/   WebODM plugin wrapper (manifest, plugin.py, API, template)
+desktop/                  Desktop app (Tauri 2) around the same web/ folder
 scripts/                  Build and version scripts
 ```
 
@@ -55,6 +57,42 @@ The result is `dist/open-gcp-editor.zip`. On Linux/macOS use
 
 To update, remove the old version first (or use upgrade mode), then restart
 WebODM again.
+
+## Desktop app
+
+Each release has installers next to the plugin zip:
+
+| System | File |
+| --- | --- |
+| Windows 10/11 (x64) | `open-gcp-editor-vX.Y.Z-windows-x64-setup.exe` |
+| Linux (x86-64) | `open-gcp-editor-vX.Y.Z-linux-amd64.deb` or `…-linux-x86_64.AppImage` |
+| macOS (Apple silicon) | `open-gcp-editor-vX.Y.Z-macos-arm64.dmg` |
+
+The desktop app is the same editor without WebODM: photos come from your disk,
+**Export gcp_list.txt** opens a save dialog, and work is kept between sessions
+like in a browser. The map basemaps still need an internet connection.
+
+The installers are not code-signed yet. Windows SmartScreen may say the app is
+unrecognised (choose **More info → Run anyway**); on macOS, right-click the app
+and choose **Open** the first time. The Windows installer installs for the
+current user, without administrator rights, and uses the WebView2 runtime that
+ships with Windows 10/11.
+
+To build it yourself, install the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) and the Tauri
+CLI, build the WASM into `web/pkg`, then build the app:
+
+```powershell
+cargo install tauri-cli --version "^2" --locked
+pwsh scripts/build-plugin.ps1 -Dev
+cd desktop
+cargo tauri dev      # run it
+cargo tauri build    # installers in desktop/target/release/bundle
+```
+
+`desktop/` is a separate Cargo workspace, so `cargo test` at the root does not
+build Tauri. The app icons in `desktop/icons` are made from
+`desktop/app-icon.png` with `cargo tauri icon app-icon.png`.
 
 ## Run locally without WebODM
 
@@ -200,7 +238,8 @@ Other systems need a full projection library (for example the `proj4rs` crate).
 
 Versions follow [Semantic Versioning](https://semver.org) and are recorded in
 [CHANGELOG.md](CHANGELOG.md). The version number lives in `Cargo.toml` and
-`plugin/open-gcp-editor/manifest.json`; a script changes both:
+`plugin/open-gcp-editor/manifest.json` and `desktop/Cargo.toml`; a script
+changes all of them:
 
 ```powershell
 pwsh scripts/bump-version.ps1 0.7.0
@@ -218,12 +257,13 @@ git push --follow-tags
 GitHub Actions runs the tests on every push to `main` (`ci.yml`). Every `v*`
 tag triggers `release.yml`, which checks that the tag matches the project
 version, builds the plugin zip, and publishes a GitHub Release with
-`open-gcp-editor-vX.Y.Z.zip`.
+`open-gcp-editor-vX.Y.Z.zip`. It then builds the desktop app on Windows, Linux
+and macOS and attaches the installers to the same release.
 
 ## Roadmap
 
 - Automatic GCP target detection (with a self-trained classifier)
-- A Tauri desktop build from the same `web/` folder
+- Signed desktop installers
 
 ## License
 
