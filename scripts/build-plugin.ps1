@@ -29,6 +29,26 @@ try {
         target/wasm32-unknown-unknown/release/gcp_wasm.wasm
     if ($LASTEXITCODE) { throw 'wasm-bindgen failed' }
 
+    # WebODM loads index.html with ?v=<version>, but the files it loads keep
+    # their plain URLs, so after an upgrade browsers can mix a new index.html
+    # with a cached app.js, i18n.js or style.css. Give each one the version too.
+    $version = (Get-Content "plugin/$plugin/manifest.json" -Raw | ConvertFrom-Json).version
+    $stamps = @{
+        'index.html' = @('href="vendor/leaflet/leaflet.css"', 'href="style.css"',
+                         'src="vendor/leaflet/leaflet.js"', 'src="app.js"')
+        'app.js'     = @("'./pkg/gcp_wasm.js'", "'./i18n.js'", "'./pkg/gcp_wasm_bg.wasm'")
+    }
+    foreach ($file in $stamps.Keys) {
+        $path = Join-Path "$stage/public" $file
+        $text = [IO.File]::ReadAllText($path)
+        foreach ($ref in $stamps[$file]) {
+            if (-not $text.Contains($ref)) { throw "build-plugin: $ref not found in $file" }
+            $quote = $ref[-1]
+            $text = $text.Replace($ref, $ref.Substring(0, $ref.Length - 1) + "?v=$version" + $quote)
+        }
+        [IO.File]::WriteAllText($path, $text)
+    }
+
     if ($Dev) {
         if (Test-Path web/pkg) { Remove-Item -Recurse -Force web/pkg }
         Copy-Item -Recurse "$stage/public/pkg" web/pkg

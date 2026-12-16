@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+- WebODM plugin: after an upgrade, the browser could keep the previous
+  version's scripts and styles with the new page, which hid new buttons such
+  as **Find target**. Every file the page loads now carries the version.
+
 ## [0.10.0] - 2026-12-16
 
 ### Added
