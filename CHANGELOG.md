@@ -5,7 +5,7 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-## [0.12.0] - 2026-12-16
+## [0.13.0] - 2026-12-17
 
 ### Added
 - Importing a CSV warns about weak GNSS points: fix type other than 4
@@ -13,6 +13,10 @@ and versions follow [Semantic Versioning](https://semver.org).
   above 3, using the `*_fixtype`, `*_h_rms`, `*_v_rms` and `*_pdop` columns of
   ESRI Field Maps / Survey123 exports. The warnings name the lines; the
   points still import.
+
+## [0.12.0] - 2026-12-16
+
+### Added
 - The GCP list in the side panel can be resized by dragging the line above
   its heading (upward) or above the export options (downward). By default it
   keeps at least three rows visible and the side panel scrolls instead, with
