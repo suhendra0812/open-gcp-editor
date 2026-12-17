@@ -8,6 +8,11 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [0.12.0] - 2026-12-16
 
 ### Added
+- Importing a CSV warns about weak GNSS points: fix type other than 4
+  (RTK fixed), horizontal RMS above 5 cm, vertical RMS above 10 cm, or PDOP
+  above 3, using the `*_fixtype`, `*_h_rms`, `*_v_rms` and `*_pdop` columns of
+  ESRI Field Maps / Survey123 exports. The warnings name the lines; the
+  points still import.
 - The GCP list in the side panel can be resized by dragging the line above
   its heading (upward) or above the export options (downward). By default it
   keeps at least three rows visible and the side panel scrolls instead, with

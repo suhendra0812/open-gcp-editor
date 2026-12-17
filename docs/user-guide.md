@@ -44,6 +44,11 @@ after the page is reopened.
 - The preview highlights the chosen columns and shows the first point
   converted to latitude/longitude, with a map link. A warning appears when
   X/Y look swapped or the projection looks wrong.
+- GNSS quality columns from survey apps (ESRI Field Maps, Survey123) are
+  checked too, and warn but do not block the import. The columns are
+  `fixtype` (4 = RTK fixed is expected), `h_rms` and `v_rms` (warn above
+  5 cm and 10 cm), and `pdop` (warns above 3). Each warning names the lines
+  it found. The points still import: decide whether to re-survey them.
 
 **Open gcp_list.txt** continues a list made earlier, marks included. Pick
 `icp_list.txt` together with it to bring back the check points (see

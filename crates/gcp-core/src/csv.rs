@@ -55,6 +55,17 @@ pub struct CsvTable {
     /// 1-based line number in the file of each data row.
     pub line_numbers: Vec<usize>,
     pub guess: ColumnMapping,
+    /// GNSS quality problems in the accuracy columns (see `quality_notes`).
+    #[serde(default)]
+    pub quality: Vec<QualityNote>,
+}
+
+/// A GNSS quality problem in the file's accuracy columns. Only a warning: the points still import.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QualityNote {
+    pub message: String,
+    /// Line numbers of the first affected rows.
+    pub lines: Vec<usize>,
 }
 
 pub fn parse_gcps(text: &str) -> Result<Vec<Gcp>, Error> {
@@ -92,7 +103,8 @@ pub fn read_table(text: &str, options: &CsvOptions) -> Result<CsvTable, Error> {
     }
 
     let guess = guess_mapping(&columns, &rows, has_header);
-    Ok(CsvTable { delimiter, has_header, columns, rows, line_numbers, guess })
+    let quality = if has_header { quality_notes(&columns, &rows, &line_numbers) } else { vec![] };
+    Ok(CsvTable { delimiter, has_header, columns, rows, line_numbers, guess, quality })
 }
 
 pub fn gcps_from_table(table: &CsvTable, mapping: &ColumnMapping) -> Result<Vec<Gcp>, Error> {
@@ -201,6 +213,79 @@ fn looks_like_header(rows: &[Vec<String>]) -> bool {
             .zip(second)
             .any(|(h, v)| parse_number(h).is_none() && parse_number(v).is_some()),
     }
+}
+
+// Accuracy columns of GNSS apps (ESRI Field Maps / Survey123: "esrignss_h_rms" …).
+const FIX_TYPE: &[&str] = &["fixtype", "fixquality"];
+const H_RMS: &[&str] = &["hrms"];
+const V_RMS: &[&str] = &["vrms"];
+const PDOP: &[&str] = &["pdop"];
+/// Limits behind the warnings: 5 cm horizontal, 10 cm vertical, PDOP 3.
+const H_LIMIT: f64 = 0.05;
+const V_LIMIT: f64 = 0.10;
+const PDOP_LIMIT: f64 = 3.0;
+/// How many line numbers a note lists.
+const NOTE_LINES: usize = 5;
+
+/// Warnings for points whose GNSS fix or accuracy is weak: not RTK fixed (fix type 4 in
+/// NMEA), horizontal or vertical RMS above the limits, or PDOP above 3.
+fn quality_notes(columns: &[String], rows: &[Vec<String>], line_numbers: &[usize]) -> Vec<QualityNote> {
+    let values = |names: &[&str]| -> Option<Vec<(usize, f64)>> {
+        let c = find_column(columns, rows, names)?;
+        Some(rows.iter().enumerate().filter_map(|(i, r)| {
+            Some((line_numbers.get(i).copied().unwrap_or(i + 1), parse_number(r.get(c)?)?))
+        }).collect())
+    };
+    let first = |lines: Vec<usize>| -> Vec<usize> { lines.into_iter().take(NOTE_LINES).collect() };
+    let mut notes = vec![];
+
+    if let Some(fix) = values(FIX_TYPE) {
+        let bad: Vec<usize> = fix.iter().filter(|(_, v)| *v != 4.0).map(|(l, _)| *l).collect();
+        if !bad.is_empty() {
+            let count = bad.len();
+            notes.push(QualityNote {
+                message: tr!("{count} points are not RTK fixed (fix type other than 4)", "{count} titik bukan RTK fixed (tipe fix selain 4)"),
+                lines: first(bad),
+            });
+        }
+    }
+    for (names, limit, horizontal) in [(H_RMS, H_LIMIT, true), (V_RMS, V_LIMIT, false)] {
+        let Some(vals) = values(names) else { continue };
+        let bad: Vec<(usize, f64)> = vals.into_iter().filter(|(_, v)| *v > limit).collect();
+        if let Some(worst) = bad.iter().map(|(_, v)| *v).reduce(f64::max) {
+            let count = bad.len();
+            let message = if horizontal {
+                tr!("{count} points have horizontal accuracy above {limit} m (worst {worst:.3} m)",
+                    "{count} titik punya akurasi horizontal di atas {limit} m (terburuk {worst:.3} m)")
+            } else {
+                tr!("{count} points have vertical accuracy above {limit} m (worst {worst:.3} m)",
+                    "{count} titik punya akurasi vertikal di atas {limit} m (terburuk {worst:.3} m)")
+            };
+            notes.push(QualityNote { message, lines: first(bad.into_iter().map(|(l, _)| l).collect()) });
+        }
+    }
+    if let Some(pdop) = values(PDOP) {
+        let bad: Vec<usize> = pdop.iter().filter(|(_, v)| *v > PDOP_LIMIT).map(|(l, _)| *l).collect();
+        if !bad.is_empty() {
+            let count = bad.len();
+            notes.push(QualityNote {
+                message: tr!("{count} points have PDOP above {PDOP_LIMIT} (weak satellite geometry)",
+                    "{count} titik punya PDOP di atas {PDOP_LIMIT} (geometri satelit lemah)"),
+                lines: first(bad),
+            });
+        }
+    }
+    notes
+}
+
+/// Column whose header is one of `names` after dropping spaces, `_`, `-` and `.`, or ends
+/// with one ("esrignss_h_rms" → "esrignsshrms" ends with "hrms"). Numeric columns only.
+fn find_column(columns: &[String], rows: &[Vec<String>], names: &[&str]) -> Option<usize> {
+    let numeric = |c: usize| rows.iter().any(|r| r.get(c).and_then(|v| parse_number(v)).is_some());
+    let key = |c: usize| normalize(&columns[c]);
+    (0..columns.len())
+        .find(|&c| names.contains(&key(c).as_str()) && numeric(c))
+        .or_else(|| (0..columns.len()).find(|&c| names.iter().any(|n| key(c).ends_with(n)) && numeric(c)))
 }
 
 fn guess_mapping(columns: &[String], rows: &[Vec<String>], has_header: bool) -> ColumnMapping {
@@ -375,5 +460,33 @@ mod tests {
         set_language(Language::English);
         assert_eq!(e.0, "Baris 4: Y 'oops' bukan angka");
         assert_eq!(columns, ["Kolom 1", "Kolom 2"]);
+    }
+
+    #[test]
+    fn good_gnss_accuracy_gives_no_quality_notes() {
+        let t = read_table("name,esrignss_latitude,esrignss_longitude,esrignss_altitude,esrignss_fixtype,esrignss_h_rms,esrignss_v_rms,esrignss_pdop\n\
+                            GCP103,-6.28123783,107.18574261,32.232,4,0.019798990000000,0.030000000000000,1.54\n", &CsvOptions::default()).unwrap();
+        assert!(t.quality.is_empty());
+    }
+
+    #[test]
+    fn weak_gnss_points_are_flagged_with_their_lines() {
+        let text = "name,esrignss_latitude,esrignss_longitude,esrignss_altitude,esrignss_fixtype,esrignss_h_rms,esrignss_v_rms,esrignss_pdop\n\
+                    A,-6.28,107.18,32.2,4,0.02,0.03,1.2\n\
+                    B,-6.28,107.18,32.2,5,0.08,0.03,1.4\n\
+                    C,-6.28,107.18,32.2,4,0.02,0.15,3.5\n";
+        let t = read_table(text, &CsvOptions::default()).unwrap();
+        assert_eq!(t.quality.len(), 4, "{:?}", t.quality);
+        assert_eq!(t.quality[0].lines, vec![3]); // fix type 5 on B
+        assert_eq!(t.quality[1].lines, vec![3]); // horizontal 0.08 m on B
+        assert!(t.quality[1].message.contains("0.080"), "{}", t.quality[1].message);
+        assert_eq!(t.quality[2].lines, vec![4]); // vertical 0.15 m on C
+        assert_eq!(t.quality[3].lines, vec![4]); // PDOP 3.5 on C
+    }
+
+    #[test]
+    fn no_quality_notes_without_a_header() {
+        let t = read_table("GCP1 737847.1 9299824.1 25.3 4 0.5\n", &CsvOptions::default()).unwrap();
+        assert!(t.quality.is_empty());
     }
 }

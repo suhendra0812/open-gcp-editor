@@ -186,7 +186,8 @@ function updateCsvPreview() {
     a.rel = 'noopener';
     a.textContent = t('viewOnMap');
     result.append(a);
-    for (const w of warnings) {
+    // GNSS quality (fix type, accuracy, PDOP) is read from the file's columns: warnings only.
+    for (const w of [...warnings, ...(csv.table.quality ?? []).map((q) => `${q.message}: ${t('csvLines', q.lines.join(', '))}`)]) {
       const span = document.createElement('span');
       span.className = 'warn';
       span.textContent = `⚠ ${w}`;
