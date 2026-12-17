@@ -36,7 +36,7 @@ const STRETCH_SAMPLES: usize = 1 << 18;
 /// - `max_dim` > 0 scales the result down (nearest pixel) so neither side
 ///   exceeds it, for thumbnails. The stretch still uses the full image.
 pub fn decode_tiff(bytes: &[u8], max_dim: u32) -> Result<Rgba, Error> {
-    let fail = |e: tiff::TiffError| Error(crate::tr!("Cannot read the TIFF: {e}", "TIFF tidak bisa dibaca: {e}"));
+    let fail = |e: tiff::TiffError| Error(crate::msg!("raster.read_failed", error = e));
     let mut dec = Decoder::new(Cursor::new(bytes)).map_err(fail)?;
     let (w, h) = dec.dimensions().map_err(fail)?;
     let spp = dec.colortype().map_err(fail)?.num_samples() as usize;
@@ -47,12 +47,12 @@ pub fn decode_tiff(bytes: &[u8], max_dim: u32) -> Result<Rgba, Error> {
     let (w, h) = (w as usize, h as usize);
     let n = w * h;
     if n == 0 || spp == 0 {
-        return err(crate::tr!("The TIFF has no pixels", "TIFF tidak berisi piksel"));
+        return err(crate::msg!("raster.no_pixels"));
     }
     let values = Samples(&data);
     if values.len() < n * spp {
         // e.g. a planar image whose other planes did not fit the decoder limits
-        return err(crate::tr!("This TIFF pixel layout is not supported yet", "Tata letak piksel TIFF ini belum didukung"));
+        return err(crate::msg!("raster.layout"));
     }
     // index of sample `c` of pixel `i`
     let at = |i: usize, c: usize| if planar { c * n + i } else { i * spp + c };

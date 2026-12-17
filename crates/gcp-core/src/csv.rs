@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{err, tr, Error, Gcp};
+use crate::{err, msg, Error, Gcp};
 
 const NAME: &[&str] = &["name", "label", "id", "point", "gcp", "nama", "titik", "kode"];
 const X: &[&str] = &["x", "e", "easting", "east", "lon", "lng", "long", "longitude", "bujur"];
@@ -82,7 +82,7 @@ pub fn read_table(text: &str, options: &CsvOptions) -> Result<CsvTable, Error> {
         .map(|(i, l)| (i + 1, l))
         .collect();
     let Some(&(_, first)) = lines.first() else {
-        return err(tr!("The file is empty", "File kosong"));
+        return err(msg!("csv.empty_file"));
     };
 
     let delimiter = options.delimiter.unwrap_or_else(|| detect_delimiter(first));
@@ -91,7 +91,7 @@ pub fn read_table(text: &str, options: &CsvOptions) -> Result<CsvTable, Error> {
 
     let has_header = options.has_header.unwrap_or_else(|| looks_like_header(&rows));
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let mut columns: Vec<String> = (1..=width).map(|i| tr!("Column {i}", "Kolom {i}")).collect();
+    let mut columns: Vec<String> = (1..=width).map(|n| msg!("csv.column_default", n = n)).collect();
     if has_header {
         let header = rows.remove(0);
         line_numbers.remove(0);
@@ -109,14 +109,14 @@ pub fn read_table(text: &str, options: &CsvOptions) -> Result<CsvTable, Error> {
 
 pub fn gcps_from_table(table: &CsvTable, mapping: &ColumnMapping) -> Result<Vec<Gcp>, Error> {
     let (Some(xc), Some(yc)) = (mapping.x, mapping.y) else {
-        return err(tr!("Choose the X (easting/longitude) and Y (northing/latitude) columns", "Pilih kolom X (easting/bujur) dan Y (northing/lintang)"));
+        return err(msg!("csv.need_xy"));
     };
     let used: Vec<usize> = [mapping.name, mapping.x, mapping.y, mapping.z].into_iter().flatten().collect();
     if let Some(&c) = used.iter().find(|&&c| c >= table.columns.len()) {
-        return err(tr!("Column {} does not exist", "Kolom {} tidak ada", c + 1));
+        return err(msg!("csv.column_missing", n = c + 1));
     }
     if (1..used.len()).any(|i| used[i..].contains(&used[i - 1])) {
-        return err(tr!("Each field must use a different column", "Setiap isian harus memakai kolom yang berbeda"));
+        return err(msg!("csv.fields_distinct"));
     }
 
     let mut gcps: Vec<Gcp> = Vec::with_capacity(table.rows.len());
@@ -125,16 +125,16 @@ pub fn gcps_from_table(table: &CsvTable, mapping: &ColumnMapping) -> Result<Vec<
         let cell = |c: usize| row.get(c).map(String::as_str).unwrap_or("");
         let num = |c: usize, what: &str| -> Result<f64, Error> {
             parse_number(cell(c)).ok_or_else(|| {
-                Error(tr!("Line {line}: {what} '{}' is not a number", "Baris {line}: {what} '{}' bukan angka", cell(c)))
+                Error(msg!("csv.not_number", line = line, what = what, value = cell(c)))
             })
         };
         let name = match mapping.name {
-            Some(c) if cell(c).is_empty() => return err(tr!("Line {line}: empty name", "Baris {line}: nama kosong")),
+            Some(c) if cell(c).is_empty() => return err(msg!("csv.empty_name", line = line)),
             Some(c) => cell(c).split_whitespace().collect::<Vec<_>>().join("_"),
             None => format!("GCP{}", i + 1),
         };
         if gcps.iter().any(|g| g.name == name) {
-            return err(tr!("Line {line}: duplicate GCP name '{name}'", "Baris {line}: nama GCP '{name}' ganda"));
+            return err(msg!("csv.duplicate_name", line = line, name = name));
         }
         let z = match mapping.z {
             Some(c) => num(c, "Z")?,
@@ -144,7 +144,7 @@ pub fn gcps_from_table(table: &CsvTable, mapping: &ColumnMapping) -> Result<Vec<
     }
 
     if gcps.is_empty() {
-        return err(tr!("No GCPs found in the file", "Tidak ada GCP di dalam file"));
+        return err(msg!("csv.no_gcps"));
     }
     Ok(gcps)
 }
@@ -242,37 +242,21 @@ fn quality_notes(columns: &[String], rows: &[Vec<String>], line_numbers: &[usize
     if let Some(fix) = values(FIX_TYPE) {
         let bad: Vec<usize> = fix.iter().filter(|(_, v)| *v != 4.0).map(|(l, _)| *l).collect();
         if !bad.is_empty() {
-            let count = bad.len();
-            notes.push(QualityNote {
-                message: tr!("{count} points are not RTK fixed (fix type other than 4)", "{count} titik bukan RTK fixed (tipe fix selain 4)"),
-                lines: first(bad),
-            });
+            notes.push(QualityNote { message: msg!("csv.q_fix", count = bad.len()), lines: first(bad) });
         }
     }
-    for (names, limit, horizontal) in [(H_RMS, H_LIMIT, true), (V_RMS, V_LIMIT, false)] {
+    for (names, limit, axis) in [(H_RMS, H_LIMIT, "csv.axis_horizontal"), (V_RMS, V_LIMIT, "csv.axis_vertical")] {
         let Some(vals) = values(names) else { continue };
         let bad: Vec<(usize, f64)> = vals.into_iter().filter(|(_, v)| *v > limit).collect();
         if let Some(worst) = bad.iter().map(|(_, v)| *v).reduce(f64::max) {
-            let count = bad.len();
-            let message = if horizontal {
-                tr!("{count} points have horizontal accuracy above {limit} m (worst {worst:.3} m)",
-                    "{count} titik punya akurasi horizontal di atas {limit} m (terburuk {worst:.3} m)")
-            } else {
-                tr!("{count} points have vertical accuracy above {limit} m (worst {worst:.3} m)",
-                    "{count} titik punya akurasi vertikal di atas {limit} m (terburuk {worst:.3} m)")
-            };
+            let message = msg!("csv.q_accuracy", count = bad.len(), axis = crate::i18n::text(axis, &[]), limit = limit, worst = format!("{worst:.3}"));
             notes.push(QualityNote { message, lines: first(bad.into_iter().map(|(l, _)| l).collect()) });
         }
     }
     if let Some(pdop) = values(PDOP) {
         let bad: Vec<usize> = pdop.iter().filter(|(_, v)| *v > PDOP_LIMIT).map(|(l, _)| *l).collect();
         if !bad.is_empty() {
-            let count = bad.len();
-            notes.push(QualityNote {
-                message: tr!("{count} points have PDOP above {PDOP_LIMIT} (weak satellite geometry)",
-                    "{count} titik punya PDOP di atas {PDOP_LIMIT} (geometri satelit lemah)"),
-                lines: first(bad),
-            });
+            notes.push(QualityNote { message: msg!("csv.q_pdop", count = bad.len(), limit = PDOP_LIMIT), lines: first(bad) });
         }
     }
     notes

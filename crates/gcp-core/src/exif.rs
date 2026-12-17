@@ -73,7 +73,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 pub fn read_image_info(bytes: &[u8]) -> Result<ImageInfo, crate::Error> {
     let exif = Reader::new()
         .read_from_container(&mut Cursor::new(bytes))
-        .map_err(|e| crate::Error(crate::tr!("Cannot read EXIF: {e}", "EXIF tidak bisa dibaca: {e}")))?;
+        .map_err(|e| crate::Error(crate::msg!("exif.read_failed", error = e)))?;
 
     let field = |tag| exif.get_field(tag, In::PRIMARY);
     let dms = |tag| match field(tag).map(|f| &f.value) {

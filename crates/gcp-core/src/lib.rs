@@ -9,6 +9,7 @@ pub mod exif;
 pub mod gcp_list;
 pub mod i18n;
 pub mod locate;
+mod messages;
 pub mod geo;
 pub mod orientation;
 pub mod projection;

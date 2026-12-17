@@ -8,7 +8,7 @@
 //!
 //! Other systems need a full projection library (e.g. the `proj4rs` crate).
 
-use crate::{err, tr, Error, Gcp};
+use crate::{err, msg, Error, Gcp};
 
 const WGS84_A: f64 = 6_378_137.0;
 const WGS84_F: f64 = 1.0 / 298.257_223_563;
@@ -61,7 +61,7 @@ impl Projection {
             return parse_proj4(&lower);
         }
         if let Some(code) = lower.strip_prefix("epsg:") {
-            let code: u32 = code.trim().parse().or_else(|_| err(tr!("Invalid EPSG code: {s}", "Kode EPSG tidak valid: {s}")))?;
+            let code: u32 = code.trim().parse().or_else(|_| err(msg!("proj.invalid_epsg", value = s)))?;
             return from_epsg(code);
         }
         let words: Vec<&str> = lower.split_whitespace().collect();
@@ -72,11 +72,11 @@ impl Projection {
                 let south = match hemi {
                     "s" => true,
                     "n" => false,
-                    _ => return err(tr!("A UTM zone must end with N or S: {s}", "Zona UTM harus diakhiri N atau S: {s}")),
+                    _ => return err(msg!("proj.utm_letter", value = s)),
                 };
                 Ok(Projection::TransverseMercator(TmParams::utm(parse_zone(num)?, south)))
             }
-            _ => err(tr!("Unsupported projection: {s}", "Proyeksi tidak didukung: {s}")),
+            _ => err(msg!("proj.unsupported", value = s)),
         }
     }
 
@@ -128,7 +128,7 @@ pub fn reproject(gcps: &[Gcp], from: &Projection, to: &Projection) -> Vec<Gcp> {
 fn parse_zone(s: &str) -> Result<u8, Error> {
     match s.parse::<u8>() {
         Ok(z) if (1..=60).contains(&z) => Ok(z),
-        _ => err(tr!("Invalid UTM zone: {s}", "Zona UTM tidak valid: {s}")),
+        _ => err(msg!("proj.invalid_utm_zone", value = s)),
     }
 }
 
@@ -145,7 +145,7 @@ fn from_epsg(code: u32) -> Result<Projection, Error> {
             let half = if idx.is_multiple_of(2) { 1 } else { 2 };
             tm(TmParams::tm3(zone, half))
         }
-        _ => err(tr!("Unsupported EPSG code: {code}", "Kode EPSG tidak didukung: {code}")),
+        _ => err(msg!("proj.unsupported_epsg", value = code)),
     }
 }
 
@@ -157,7 +157,7 @@ fn parse_proj4(def: &str) -> Result<Projection, Error> {
     for token in def.split_whitespace() {
         let token = token.trim_start_matches('+');
         let (key, val) = token.split_once('=').unwrap_or((token, ""));
-        let num = || val.parse::<f64>().or_else(|_| err(tr!("Invalid value in the proj4 string: {token}", "Nilai tidak valid di string proj4: {token}")));
+        let num = || val.parse::<f64>().or_else(|_| err(msg!("proj.invalid_proj4_value", value = token)));
         match key {
             "proj" => proj = val,
             "zone" => zone = Some(parse_zone(val)?),
@@ -166,9 +166,9 @@ fn parse_proj4(def: &str) -> Result<Projection, Error> {
             "k" | "k_0" => k0 = num()?,
             "x_0" => x0 = num()?,
             "y_0" => y0 = num()?,
-            "lat_0" if num()? != 0.0 => return err(tr!("Only lat_0=0 is supported for tmerc", "Untuk tmerc hanya lat_0=0 yang didukung")),
+            "lat_0" if num()? != 0.0 => return err(msg!("proj.lat0")),
             "datum" | "ellps" if val != "wgs84" => {
-                return err(tr!("Only the WGS84 datum is supported, not {val}", "Hanya datum WGS84 yang didukung, bukan {val}"))
+                return err(msg!("proj.datum", value = val))
             }
             _ => {}
         }
@@ -177,7 +177,7 @@ fn parse_proj4(def: &str) -> Result<Projection, Error> {
         "longlat" | "latlong" | "lonlat" | "latlon" => Ok(Projection::Geographic),
         "utm" => match zone {
             Some(z) => Ok(Projection::TransverseMercator(TmParams::utm(z, south))),
-            None => err(tr!("+proj=utm needs +zone", "+proj=utm memerlukan +zone")),
+            None => err(msg!("proj.utm_zone_needed")),
         },
         "tmerc" => Ok(Projection::TransverseMercator(TmParams {
             lon0_deg: lon0,
@@ -185,7 +185,7 @@ fn parse_proj4(def: &str) -> Result<Projection, Error> {
             false_easting: x0,
             false_northing: y0,
         })),
-        _ => err(tr!("Unsupported proj4 projection: {proj}", "Proyeksi proj4 tidak didukung: {proj}")),
+        _ => err(msg!("proj.unsupported_proj4", value = proj)),
     }
 }
 

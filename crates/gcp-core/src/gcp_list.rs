@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{err, projection::Projection, tr, Error, Gcp, Observation};
+use crate::{err, msg, projection::Projection, Error, Gcp, Observation};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GcpList {
@@ -27,7 +27,7 @@ impl GcpList {
             .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
 
         let Some((_, projection)) = lines.next() else {
-            return err(tr!("The GCP file is empty", "File GCP kosong"));
+            return err(msg!("gcplist.empty"));
         };
         Projection::parse(projection)?;
 
@@ -35,12 +35,12 @@ impl GcpList {
         for (idx, line) in lines {
             let cols: Vec<&str> = line.split_whitespace().collect();
             if cols.len() < 6 {
-                return err(tr!("Line {}: needs at least 6 columns, found {}", "Baris {}: perlu minimal 6 kolom, ditemukan {}", idx + 1, cols.len()));
+                return err(msg!("gcplist.few_columns", line = idx + 1, found = cols.len()));
             }
             let num = |i: usize| {
                 cols[i]
                     .parse::<f64>()
-                    .or_else(|_| err(tr!("Line {}: '{}' is not a number", "Baris {}: '{}' bukan angka", idx + 1, cols[i])))
+                    .or_else(|_| err(msg!("gcplist.not_number", line = idx + 1, value = cols[i])))
             };
             let (x, y, z, px, py) = (num(0)?, num(1)?, num(2)?, num(3)?, num(4)?);
             let image = cols[5].to_string();
@@ -49,7 +49,7 @@ impl GcpList {
 
             match list.gcps.iter().find(|g| g.name == name) {
                 Some(g) if (g.x, g.y, g.z) != (x, y, z) => {
-                    return err(tr!("Line {}: GCP '{name}' has different coordinates on another line", "Baris {}: GCP '{name}' punya koordinat berbeda di baris lain", idx + 1))
+                    return err(msg!("gcplist.conflict", line = idx + 1, name = name))
                 }
                 Some(_) => {}
                 None => list.gcps.push(Gcp { name: name.clone(), x, y, z }),
@@ -66,10 +66,10 @@ impl GcpList {
         out.push('\n');
         for o in &self.observations {
             let Some(g) = self.gcps.iter().find(|g| g.name == o.gcp) else {
-                return err(tr!("There is a mark for an unknown GCP '{}'", "Ada tanda untuk GCP '{}' yang tidak dikenal", o.gcp));
+                return err(msg!("gcplist.unknown_gcp", gcp = o.gcp));
             };
             if o.image.contains(char::is_whitespace) || g.name.contains(char::is_whitespace) {
-                return err(tr!("Names must not contain spaces: '{}' / '{}'", "Nama tidak boleh mengandung spasi: '{}' / '{}'", g.name, o.image));
+                return err(msg!("gcplist.spaces", name = g.name, image = o.image));
             }
             out.push_str(&format!(
                 "{} {} {} {} {} {} {}\n",
