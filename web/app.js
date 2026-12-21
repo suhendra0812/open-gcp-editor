@@ -143,7 +143,8 @@ function renderCsvTable() {
     return tr;
   });
   $('csv-preview').replaceChildren(head, ...body);
-  $('csv-more').textContent = t('previewRows', Math.min(PREVIEW_ROWS, rows.length), rows.length);
+  const shown = Math.min(PREVIEW_ROWS, rows.length);
+  $('csv-more').textContent = shown < rows.length ? t('previewPartial', shown, rows.length) : t('previewAll', rows.length);
 }
 
 /** Sanity checks that catch swapped columns or a wrong projection.
@@ -179,7 +180,7 @@ function updateCsvPreview() {
     const [lon, lat] = lonLat[0];
     const g = gcps[0];
     result.className = 'csv-result';
-    result.replaceChildren(t('csvReady', gcps.length, g, lat.toFixed(6), lon.toFixed(6)));
+    result.replaceChildren(t('csvReady', gcps.length, g.name, g.x, g.y, g.z, lat.toFixed(6), lon.toFixed(6)));
     const a = document.createElement('a');
     a.href = `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=17/${lat.toFixed(6)}/${lon.toFixed(6)}`;
     a.target = '_blank';
@@ -295,7 +296,7 @@ async function addImages(files) {
   const images = files.filter((f) => IMAGE_FILE.test(f.name));
   const others = files.length - images.length;
   if (!images.length) {
-    throw new Error(t('noPhotos', others));
+    throw new Error(t('noPhotos', others ? t('skippedOthers', others) : ''));
   }
 
   const fresh = [];
@@ -323,7 +324,7 @@ async function addImages(files) {
   const total = state.images.size;
   const shown = duplicates.slice(0, 3).join(', ') + (duplicates.length > 3 ? ', …' : '');
   setStatus(() => [
-    t('added', fresh.length, folders, withGps),
+    t('added', fresh.length, folders ? t('addedFrom', folders) : '', withGps),
     t('total', total),
     ...(duplicates.length ? [t('duplicates', duplicates.length, shown)] : []),
     ...(others ? [t('notPhotos', others)] : []),
@@ -476,8 +477,10 @@ async function loadWebodmTasks() {
   webodm.tasks = await getJson(`/api/projects/${encodeURIComponent(pid)}/tasks/?ordering=-created_at`);
   const tasks = webodm.tasks.filter((t) => t.images_count > 0);
   $('webodm-task').replaceChildren(...(tasks.length
-    ? tasks.map((task) => new Option(
-      t('taskOption', task.name || t('unnamedTask'), task.images_count, t('taskStatus')[task.status]), task.id))
+    ? tasks.map((task) => {
+      const status = t('taskStatus')[task.status];
+      return new Option(t('taskOption', task.name || t('unnamedTask'), task.images_count, status ? t('taskStatusSuffix', status) : ''), task.id);
+    })
     : [new Option(t('noTasks'), '')]));
   $('webodm-load').disabled = !tasks.length;
 }
@@ -821,7 +824,7 @@ function updateViewerBar() {
   } else {
     const rotated = state.activeImage && viewer.orientation !== 1 ? t('rotated', viewer.orientation) : '';
     $('viewer-title').textContent = state.activeImage
-      ? t('photoTitle', state.activeImage, rotated, state.activeGcp)
+      ? t('photoTitle', state.activeImage, rotated, state.activeGcp ?? t('chooseGcp'))
       : t('pickPhoto');
     $('hint').textContent = t('photoHint');
   }
@@ -901,7 +904,7 @@ function setKind(name, icp) {
 function deleteGcp() {
   const name = editingGcp;
   const n = state.observations.filter((o) => o.gcp === name).length;
-  if (!confirm(t('confirmDelete', name, n))) return false;
+  if (!confirm(t('confirmDelete', name, n ? t('confirmMarks', n) : ''))) return false;
   state.observations = state.observations.filter((o) => o.gcp !== name);
   setGcps(state.gcps.filter((g) => g.name !== name), state.projection);
   setStatus(() => t('gcpDeleted', name));
