@@ -14,11 +14,11 @@ pub const CATALOG: &[(&str, [&str; 2])] = &[
     ("csv.duplicate_name", ["Line {line}: duplicate GCP name '{name}'", "Baris {line}: nama GCP '{name}' ganda"]),
     ("csv.no_gcps", ["No GCPs found in the file", "Tidak ada GCP di dalam file"]),
     // GNSS quality warnings
-    ("csv.q_fix", ["{count} points are not RTK fixed (fix type other than 4)", "{count} titik bukan RTK fixed (tipe fix selain 4)"]),
-    ("csv.q_accuracy", ["{count} points have {axis} accuracy above {limit} m (worst {worst} m)", "{count} titik punya akurasi {axis} di atas {limit} m (terburuk {worst} m)"]),
+    ("csv.q_fix", ["{count} {count:point|points} {count:is|are} not RTK fixed (fix type other than 4)", "{count} titik bukan RTK fixed (tipe fix selain 4)"]),
+    ("csv.q_accuracy", ["{count} {count:point|points} {count:has|have} {axis} accuracy above {limit} m (worst {worst} m)", "{count} titik punya akurasi {axis} di atas {limit} m (terburuk {worst} m)"]),
     ("csv.axis_horizontal", ["horizontal", "horizontal"]),
     ("csv.axis_vertical", ["vertical", "vertikal"]),
-    ("csv.q_pdop", ["{count} points have PDOP above {limit} (weak satellite geometry)", "{count} titik punya PDOP di atas {limit} (geometri satelit lemah)"]),
+    ("csv.q_pdop", ["{count} {count:point|points} {count:has|have} PDOP above {limit} (weak satellite geometry)", "{count} titik punya PDOP di atas {limit} (geometri satelit lemah)"]),
     // EXIF and TIFF
     ("exif.read_failed", ["Cannot read EXIF: {error}", "EXIF tidak bisa dibaca: {error}"]),
     ("raster.read_failed", ["Cannot read the TIFF: {error}", "TIFF tidak bisa dibaca: {error}"]),

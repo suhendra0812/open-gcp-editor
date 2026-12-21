@@ -5,6 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+- GNSS warnings read correctly for one point ("1 point is not RTK fixed").
+
 ## [0.13.0] - 2026-12-17
 
 ### Added
